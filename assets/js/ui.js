@@ -1,6 +1,5 @@
 import { request } from './connection.js'
 import { mode } from './config.js'
-export const demo = mode === 'preview'
 export const page = document.body.dataset.page,
   admin = page.startsWith('admin')
 export const root = new URL('../../', import.meta.url)
@@ -10,7 +9,11 @@ export const storage = {
   setItem: (key, value) => sessionStorage.setItem(scope + key, value),
   removeItem: (key) => sessionStorage.removeItem(scope + key),
 }
-export const url = (path = '') => new URL(path, root).href
+export function url(path = '') {
+  const to = new URL(path, root)
+  if (to.protocol === 'file:' && to.pathname.endsWith('/')) to.pathname += 'index.html'
+  return to.href
+}
 export const go = (path) => location.assign(url(path))
 export const $ = (q, from = document) => from.querySelector(q)
 export const $$ = (q, from = document) => [...from.querySelectorAll(q)]
@@ -36,9 +39,19 @@ export const norm = (s) =>
   String(s)
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[’']/g, '')
     .toLowerCase()
     .trim()
 export const paths = {
+  down: 'm6 9 6 6 6-6',
+  overview: 'M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z',
+  orders: 'M6 5H4v17h16V5h-3 M8 3h8v4H8z M8 12h8M8 16h6',
+  inventory: 'M12 2 2 7v11l10 5 10-5V7zM2 7l10 5 10-5M12 12v11M7 4.5l10 5',
+  tabs: 'M3 5h16v14H3zM3 9h16M14 12h7v4h-7z',
+  graph: 'M3 18l6-6 4 4 8-10m-6 0h6v6',
+  download: 'M12 3v12m-5-5 5 5 5-5M3 16v5h18v-5',
+  time: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v6l4 2',
+  sliders: 'M4 6h16M4 18h16M8 3v6M16 15v6M4 12h16m-8-3v6',
   arrow: 'M4 12h16m-7-7 7 7-7 7',
   back: 'M20 12H4m7-7-7 7 7 7',
   next: 'm9 6 6 6-6 6',
@@ -72,13 +85,13 @@ export const link = (to, content, cls = 'plain') => `<a href="${url(to)}" class=
 export const brand = (path = '') =>
   link(
     path,
-    `<img src="${url('assets/brand/mark.svg')}" width="56" height="48" alt="Makarapa Day"><span>${demo ? 'VIP PREVIEW' : 'VIP PORTAL'}</span>`,
+    `<img src="${url('assets/brand/mark.svg')}" width="56" height="48" alt="Makarapa Day"><span>VIP LOUNGE</span>`,
     'brand',
   )
 export const session = {}
 export async function api(action, data = {}) {
   try {
-    return await request(action, admin, data, session)
+    return await request(action, data)
   } catch (e) {
     if (e.status === 401 && !['session', 'login', 'verify'].includes(action))
       location.replace(url(admin ? 'admin/' : ''))
@@ -105,18 +118,8 @@ export const failure = (e) =>
   e.status ? e.message : 'Connection interrupted. Check your connection and try again.'
 export async function logout() {
   await api('logout')
-  for (const item of ['md-verify', 'md-checking', 'md-menu']) storage.removeItem(item)
+  for (const item of ['md-checking', 'md-menu']) storage.removeItem(item)
   location.replace(url(admin ? 'admin/' : ''))
-}
-export function support(event, order = '') {
-  const phone = h(event.support),
-    digits = phone.replace(/\D/g, '')
-  return (
-    `<a class="btn secondary" href="tel:+${digits}">${icon('phone')} ${phone}</a>` +
-    (event.whatsapp
-      ? `<a class="btn secondary" rel="noreferrer" href="https://wa.me/${digits}?text=${encodeURIComponent('Help with Makarapa Day VIP ' + order)}">WhatsApp the team ${icon('up')}</a>`
-      : '')
-  )
 }
 export function showCode() {
   const btn = $('#reveal'),
@@ -145,5 +148,3 @@ export function onForm(form, fn) {
     }
   }
 }
-export const otpField =
-  '<label>Verification code<input name="otp" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" placeholder="6-digit code" required></label>'

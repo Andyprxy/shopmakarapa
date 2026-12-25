@@ -1,6 +1,6 @@
-// Fictional, tab-scoped rehearsal only. Never loaded by the n8n connection.
+// Fictional event data. All monetary amounts stay in integer cents.
 import { catalogue } from './catalogue.js'
-import { mode, publicEvent } from './config.js'
+import { publicEvent } from './config.js'
 const names = [
   'Thabo Mokoena',
   'Lerato Dube',
@@ -33,12 +33,9 @@ const names = [
   'Boitumelo Madiba',
   'Nokuthula Langa',
 ]
-const key = 'makarapa:walkthrough:v1:' + new URL('../../', import.meta.url).pathname
-const sections =
-  'overview accounts packages menu orders preparation inventory procurement reports settings'.split(' ')
-const steps = ['Submitted', 'Confirmed', 'Preparing', 'Ready', 'Delivered']
-const active = (o) => steps.slice(0, -1).includes(o.status)
-const name = (p) => (p.brand + ' ' + p.variant).trim()
+export const steps = ['Submitted', 'Confirmed', 'Preparing', 'Ready', 'Delivered']
+export const active = (o) => steps.slice(0, -1).includes(o.status)
+export const name = (p) => (p.brand + ' ' + p.variant).trim()
 const now = () => new Date().toISOString()
 const check = (ok, message = 'Please check your selection.') => {
   if (!ok) throw Object.assign(Error(message), { status: 409 })
@@ -67,7 +64,7 @@ function account(db, uid) {
     allocation,
     available,
     spent: allocation - available,
-    untouched: !entries.some((l) => l.order_id),
+    untouched: allocation === available,
     price: pkg.price,
     packageName: pkg.name,
   }
@@ -84,7 +81,7 @@ function item(p, qty) {
     packed_by: null,
   }
 }
-function place(db, uid, items, time = now(), requestKey = null) {
+function place(db, uid, items, time = now(), requestKey = null, staff = false) {
   const u = account(db, uid),
     total = items.reduce((s, i) => s + i.price * i.qty, 0)
   const id = db.orders.length + 1
@@ -93,19 +90,21 @@ function place(db, uid, items, time = now(), requestKey = null) {
     owner: uid,
     number: u.number,
     created: time,
+    source: staff ? 'Staff' : 'Guest',
+    requestKey,
     previous: u.available,
     total,
     items,
     status: 'Submitted',
-    timeline: [{ time, status: 'Submitted', actor: 'VIP ' + u.number, reason: '' }],
+    timeline: [{ time, status: 'Submitted', actor: staff ? 'VIP desk' : 'VIP ' + u.number, reason: '' }],
   }
   db.orders.unshift(o)
-  if (requestKey) db.last[uid] = { id, requestKey }
+
   entry(db, uid, 'Debit', -total, 'Order', id, time)
   return o
 }
 function transition(db, o, status, reason = '', time = now()) {
-  const actor = 'Preview team'
+  const actor = 'VIP desk'
   if (['Cancelled', 'Declined'].includes(status))
     entry(db, o.owner, 'Reversal', o.total, reason, o.id, time)
   if (status === 'Delivered')
@@ -113,7 +112,7 @@ function transition(db, o, status, reason = '', time = now()) {
   o.status = status
   o.timeline.push({ status, reason, time, actor })
 }
-function seed() {
+export function seed() {
   const packages = ['Silver', 'Gold', 'Platinum', 'Diamond'].map((name, i) => {
     const price = [2000000, 3000000, 5000000, 7500000][i]
     return { id: i + 1, name, price, allowance: price - 100000 }
@@ -132,7 +131,12 @@ function seed() {
       style,
       active: 1,
       photo: '',
-      stock: ['Olmeca', 'Veuve Clicquot'].includes(brand) ? 0 : 24,
+      stock:
+        ['Olmeca', 'Veuve Clicquot', 'Bumbu'].includes(brand) && !variant.includes('Rich')
+          ? 0
+          : (brand === 'Cîroc' || brand === 'Glenfiddich') && i % 2 === 1
+            ? 4
+            : 18 + ((i * 7) % 25),
     }),
   )
   const db = {
@@ -142,11 +146,8 @@ function seed() {
     orders: [],
     ledger: [],
     baskets: {},
-    last: {},
-    guest: 0,
-    team: false,
     audit: [],
-    event: { ...publicEvent, phase: 'preorders', preorders: 'open', service: 'closed', strict: false },
+    event: { ...publicEvent, phase: 'preorders', preorders: 'open', service: 'closed' },
   }
   names.forEach((owner, i) => {
     const uid = i + 1,
@@ -160,47 +161,86 @@ function seed() {
       service: true,
       version: 0,
     })
-    const time = (m) => new Date(Date.now() - (3000 - i * 80 - m) * 60000).toISOString()
-    entry(db, uid, 'Allocation', pkg.allowance, pkg.name, null, time(-30))
-    if (i >= 18) return
-    const pick =
-      i === 0
-        ? 'Dom Pérignon Vintage'
-        : i === 1
-          ? 'Jameson Original'
+    entry(db, uid, 'Allocation', pkg.allowance, pkg.name, null, minutesAgo(12000))
+  })
+  // Replay complete orders so chart values, balances and stock agree from the first visit.
+  const fixtures = [
+    [1, 'Don Julio 1942', 1, 'Jameson Original', 1],
+    [2, 'Armand de Brignac Brut Gold', 1, 'Moët & Chandon Nectar Rosé', 1],
+    [4, 'Dom Pérignon Vintage', 2, 'Hennessy XO', 1],
+    [6, 'Johnnie Walker Black', 3, 'Savanna Dry', 4],
+    [7, 'Hennessy VSOP', 2, 'Schweppes Tonic', 3],
+    [9, 'Clase Azul Gold', 1, 'Still water', 2],
+    [10, 'Jameson Original', 3, 'Corona Extra', 4],
+    [11, 'Moët & Chandon Brut Impérial', 4, 'Billiato', 1],
+    [13, 'Don Julio 1942', 2, 'Martell Blue Swift', 2],
+    [12, 'Don Julio Ultima Reserva', 1, 'Still water', 4],
+    [14, 'Don Julio Reposado', 2, 'Red Bull Original', 2],
+    [16, 'Dom Pérignon Rosé', 3, 'Ice bucket', 4],
+    [18, 'Hennessy VS', 3, 'Coca-Cola', 3],
+    [20, 'Clase Azul Reposado', 1, 'Pongrácz Brut', 3],
+    [23, 'Belvedere', 2, 'Red Bull Sugarfree', 4],
+    [1, 'Hennessy VSOP', 2, 'Red Bull Original', 2],
+    [3, 'Dom Pérignon Vintage', 2, 'Moët & Chandon Nectar Rosé', 1],
+    [5, 'Hennessy XO', 2, 'Martell Blue Swift', 2],
+    [8, 'Armand de Brignac Rosé', 1, 'Clase Azul Reposado', 2],
+    [11, 'Glenfiddich 15', 3, 'Ice bucket', 1],
+    [15, 'Johnnie Walker Gold Label Reserve', 3, 'Still water', 2],
+    [17, 'Hennessy Paradis', 1, 'Corona Extra', 3],
+    [19, 'The Macallan 18', 1, 'Savanna Light', 3],
+    [21, 'Cîroc Pineapple', 2, 'Schweppes Dry Lemon', 4],
+    [22, 'Don Julio 1942', 1, 'Schweppes Lemonade', 4],
+    [24, 'Louis Roederer Cristal', 2, 'Pongrácz Brut', 2],
+    [25, 'House of BNG Brut Rosé', 4, 'Graham Beck Brut', 2],
+    [4, 'Glenfiddich 21', 3, 'Still water', 3],
+    [9, 'Moët & Chandon Ice Impérial', 2, 'Ice bucket', 2],
+    [10, 'Glenfiddich 15', 1, 'Ice bucket', 1],
+    [16, 'Don Julio Reposado', 1, 'Coca-Cola', 2],
+    [3, 'Martell Blue Swift', 2, 'Lemon and lime Platter', 2],
+    [5, 'Armand de Brignac Brut Gold', 1, 'Ice bucket', 2],
+    [6, 'Billiato', 2, 'Cranberry Juice', 2],
+    [13, 'Hennessy VS', 3, 'Schweppes Ginger Ale', 2],
+    [1, 'Moët & Chandon Nectar Impérial', 2],
+    [8, 'Don Julio 1942', 1, 'Red Bull Original', 2],
+    [7, 'Clase Azul Reposado', 1, 'Still water', 2],
+    [12, 'Martell Blue Swift', 2, 'Savanna Dry', 3],
+  ]
+  function minutesAgo(m) {
+    return new Date(Date.now() - m * 60000).toISOString()
+  }
+  const recent = [
+    1360, 1280, 1150, 1030, 1000, 920, 820, 650, 620, 530, 510, 460, 410, 390, 315, 250, 240, 160, 131,
+    125, 88, 77, 60, 51, 42, 36, 22, 14, 8, 3,
+  ]
+  fixtures.forEach(([uid, a, q1, b, q2], i) => {
+    const elapsed = i < 9 ? 9550 - i * 940 : recent[i - 9]
+    const time = (m) => minutesAgo(elapsed - m)
+    const get = (n) => products.find((p) => name(p) === n)
+    const items = [item(get(a), q1)]
+    if (b) items.push(item(get(b), q2))
+    const order = place(db, uid, items, time(0), null, i % 7 === 4)
+    const state =
+      i === 6
+        ? 'Cancelled'
+        : i === 21
+          ? 'Declined'
           : [
-              'Martell Blue Swift',
-              'Don Julio 1942',
-              'Still water',
-              'Hennessy VS',
-              'Veuve Clicquot Rich',
-            ][i % 5]
-    const o = place(
-      db,
-      uid,
-      [
-        item(
-          products.find((p) => name(p) === pick),
-          i === 1 ? 19 : 2,
-        ),
-      ],
-      time(0),
-    )
-    const state = [
-      'Delivered',
-      'Delivered',
-      'Preparing',
-      'Ready',
-      'Confirmed',
-      'Submitted',
-      'Cancelled',
-      'Declined',
-    ][i % 8]
-    if (!steps.includes(state)) transition(db, o, state, 'Service cancelled', time(2))
+              'Ready',
+              'Preparing',
+              'Confirmed',
+              'Preparing',
+              'Ready',
+              'Confirmed',
+              'Submitted',
+              'Submitted',
+              'Submitted',
+            ][i - 30] || 'Delivered'
+    if (!steps.includes(state)) transition(db, order, state, 'Requested by table owner', time(2))
     else
       for (let k = 1; k <= steps.indexOf(state); k++) {
-        if (k === 3) Object.assign(o.items[0], { packed_at: time(8), packed_by: 'Preview team' })
-        transition(db, o, steps[k], '', time(k * 3))
+        if (k === 3)
+          for (const line of items) Object.assign(line, { packed_at: time(8), packed_by: 'VIP desk' })
+        transition(db, order, steps[k], '', time(k * 3))
       }
   })
   return db
@@ -211,19 +251,17 @@ function stock(db) {
     for (const i of o.items) reserved.set(i.product, (reserved.get(i.product) || 0) + i.qty)
   return db.products.map((p) => {
     const required = reserved.get(p.id) || 0
-    const strict = db.event.phase === 'service' || db.event.strict
     return {
       ...p,
       reserved: required,
       required,
       shortage: Math.max(0, required - p.stock),
-      left: !p.active ? 0 : strict ? Math.max(0, p.stock - required) : 999,
+      left: p.active ? Math.max(0, p.stock - required) : 0,
     }
   })
 }
-function state(db) {
-  const uid = db.guest,
-    u = account(db, uid)
+function state(db, uid) {
+  const u = account(db, uid)
   return {
     event: db.event,
     user: { ...u, package: u.packageName },
@@ -233,7 +271,7 @@ function state(db) {
     ledger: db.ledger.filter((l) => l.owner === uid),
   }
 }
-function dashboard(db) {
+export function dashboard(db) {
   const orders = db.orders.map((o) => {
     const u = db.owners[o.owner - 1]
     return { ...o, name: u.name, service: u.service, adult: u.adult }
@@ -247,15 +285,16 @@ function dashboard(db) {
     ledger: db.ledger,
     pending: orders.filter(active).length,
     stock: stock(db).sort((a, b) => b.shortage - a.shortage || b.required - a.required),
-    staff: [],
     audit: db.audit,
-    integration: { mode: 'preview', verification: false, queued: 0 },
   }
 }
-function edit(db, b, submit) {
-  const { user, basket, products, event } = state(db),
-    uid = user.id
-  if (submit && db.last[uid]?.requestKey === b.key) return { id: db.last[uid].id }
+function edit(db, uid, b, submit) {
+  const { user, basket, products, event } = state(db, uid)
+  if (submit) {
+    check(b.key)
+    const prior = db.orders.find((o) => o.owner === uid && o.requestKey === b.key)
+    if (prior) return { id: prior.id }
+  }
   check(b.version === user.version, 'Your basket changed. Review it again.')
   const available = event[event.phase] === 'open' && user.service
   const product = (id) => products.find((p) => p.id === id)
@@ -264,6 +303,7 @@ function edit(db, b, submit) {
     else {
       const p = product(b.product),
         prior = basket.find((i) => i.product === b.product)
+      const previousQty = prior?.qty || 0
       check(p && Number.isInteger(b.qty) && b.qty >= 0 && b.qty <= 999)
       if (b.qty > (prior?.qty || 0)) {
         check(available && b.qty <= p.left && (user.adult || p.free), 'This item cannot be added.')
@@ -275,7 +315,7 @@ function edit(db, b, submit) {
       if (!b.qty && prior) basket.splice(basket.indexOf(prior), 1)
       else if (prior) prior.qty = b.qty
       else if (b.qty) basket.push({ product: p.id, price: p.price, qty: b.qty })
-      if (b.qty)
+      if (b.qty && (!prior || b.qty > previousQty))
         check(basket.reduce((s, i) => s + i.qty * i.price, 0) <= user.available, 'Insufficient balance.')
     }
     db.baskets[uid] = basket.sort((a, b) => a.product - b.product)
@@ -298,17 +338,39 @@ function edit(db, b, submit) {
         items.map((i) => [i.product, i.qty, i.price, i.name, i.unit, product(i.product).free]),
       ) === JSON.stringify(b.lines),
     )
-    place(db, uid, items, now(), b.key)
+    const order = place(db, uid, items, now(), b.key)
     db.baskets[uid] = []
+    db.owners[uid - 1].version++
+    return { id: order.id }
   }
   db.owners[uid - 1].version++
-  if (submit) return { id: db.last[uid].id }
-  return { user: state(db).user, basket: db.baskets[uid] }
+  return { user: state(db, uid).user, basket: db.baskets[uid] }
 }
 function manage(db, b) {
   const { action, id } = b
   const p = db.products.find((x) => x.id === id)
   const owner = db.owners[id - 1]
+  if (action === 'manual') {
+    check(owner && b.key && b.lines?.length)
+    const prior = db.orders.find((o) => o.owner === id && o.requestKey === b.key)
+    if (prior) return { id: prior.id }
+    check(owner.service && db.event[db.event.phase] === 'open', 'Ordering is paused.')
+    const u = account(db, id)
+    check(u.available === b.available, 'The balance changed. Reopen the order to review it.')
+    const available = stock(db)
+    const seen = new Set()
+    const items = b.lines.map(({ product, price, qty }) => {
+      const drink = available.find((x) => x.id === product)
+      check(drink && !seen.has(product) && Number.isInteger(qty) && qty > 0 && qty <= 999)
+      seen.add(product)
+      check(drink.price === price && qty <= drink.left, 'Stock or price changed. Check the menu again.')
+      check(owner.adult || drink.free, 'Age check required.')
+      return item(drink, qty)
+    })
+    check(items.reduce((sum, i) => sum + i.qty * i.price, 0) <= u.available, 'Insufficient tab balance.')
+    const order = place(db, id, items, now(), b.key, true)
+    return { id: order.id }
+  }
   if (action === 'progress') {
     const o = db.orders.find((x) => x.id === id)
     check(o && active(o), 'Order already finalised.')
@@ -317,7 +379,7 @@ function manage(db, b) {
       check(o.status === 'Preparing')
       const i = o.items.find((x) => x.product === b.product)
       i.packed_at = b.packed ? now() : null
-      i.packed_by = b.packed ? 'Preview team' : null
+      i.packed_by = b.packed ? 'VIP desk' : null
     } else {
       if (['Cancelled', 'Declined'].includes(b.status)) check(b.reason?.trim(), 'Enter a reason.')
       else {
@@ -347,101 +409,49 @@ function manage(db, b) {
     owner.service = b.service
     owner.adult = b.adult
   } else if (action === 'stock') {
-    check(Number.isInteger(b.stock) && b.stock >= 0 && b.previous === p.stock)
-    p.stock = b.stock
-  } else if (action === 'adjust') {
-    check(b.amount && b.reason?.trim() && account(db, id).available + b.amount >= 0)
-    entry(db, id, 'Adjustment', b.amount, b.reason)
-  } else if (action === 'event') {
-    for (const k of ['phase', 'preorders', 'service', 'strict']) db.event[k] = b[k]
-  } else if (action === 'product') {
-    check(b.price > 0 && b.brand && b.unit && b.category)
-    const reserved = stock(db).find((x) => x.id === id)?.reserved
     check(
-      !reserved ||
-        (b.brand === p.brand && b.variant === p.variant && b.unit === p.unit && !!b.free === !!p.free),
-      'Keep the original product and unit while reserved.',
+      p && Number.isInteger(b.stock) && b.stock >= 0 && b.stock <= 100000 && b.previous === p.stock,
+      'Reopen this item and check the current quantity.',
     )
-    const record = p || { id: db.products.length + 1, stock: 0, style: 'generic', photo: '' }
-    for (const k of [
-      'brand',
-      'variant',
-      'category',
-      'unit',
-      'price',
-      'keywords',
-      'featured',
-      'free',
-      'active',
-    ])
-      record[k] = b[k]
-    if (!p) db.products.push(record)
-  } else if (action === 'package') {
-    const record = { name: b.name, price: b.price, allowance: b.allowance }
-    if (id)
-      Object.assign(
-        db.packages.find((p) => p.id === id),
-        record,
-      )
-    else db.packages.push({ ...record, id: db.packages.length + 1 })
-  } else check(false, 'This action requires the connected service.')
-  db.audit.unshift({
-    time: now(),
-    actor: 'Preview team',
-    action,
-    detail: [id, b.status].filter(Boolean).join(' · '),
-  })
+    const held = stock(db).find((x) => x.id === id).reserved
+    check(b.stock >= held, 'Stock cannot fall below the reserved quantity.')
+    check(b.stock !== p.stock, 'Enter a different quantity.')
+    db.audit.unshift({ id, time: now(), before: p.stock, after: b.stock, reason: b.reason })
+
+    p.stock = b.stock
+  } else if (action === 'event') {
+    check(['preorders', 'service'].includes(b.phase) && ['open', 'paused', 'closed'].includes(b.status))
+    db.event.phase = b.phase
+    db.event[b.phase] = b.status
+  } else check(false)
   return { ok: true }
 }
-export function simulate(action, staff, payload) {
-  check(mode === 'preview')
-  if (action === 'reset') {
-    sessionStorage.removeItem(key)
-    return { ok: true }
-  }
-  const previous = sessionStorage.getItem(key)
-  const db = previous ? JSON.parse(previous) : seed()
-  const save = () => sessionStorage.setItem(key, JSON.stringify(db))
-  if (!previous) save()
+
+export function run(db, uid, action, payload = {}) {
   if (action === 'session')
     return {
       event: db.event,
-      signed: staff ? db.team : !!db.guest,
-      challenge: false,
-      staff: staff ? { id: 1, role: 'Preview', name: 'Preview team', sections } : undefined,
+      signed: !!db.owners[uid - 1],
       tables: db.owners.map((o) => ({
         id: o.id,
         number: o.number,
         name: o.name,
         packageName: db.packages[o.package - 1].name,
       })),
-      capabilities: { guestAccess: true, staffAccess: true, ordering: true, staffChanges: true },
     }
   if (action === 'login') {
-    if (staff) db.team = true
-    else {
-      check(db.owners[Number(payload.table) - 1])
-      db.guest = Number(payload.table)
-    }
-    save()
-    return { ok: true }
+    check(
+      db.owners[Number(payload.table) - 1] && payload.code?.trim(),
+      'Choose a table and enter a demo code.',
+    )
+    return { uid: Number(payload.table) }
   }
-  if (action === 'logout') {
-    if (staff) db.team = false
-    else db.guest = 0
-    save()
-    return { ok: true }
-  }
-  if (staff ? !db.team : !db.guest) throw Object.assign(Error('Open a preview first.'), { status: 401 })
-  if (staff && action === 'dashboard') return dashboard(db)
-  if (!staff && action === 'state') return state(db)
-  if (!staff && action === 'lookup')
-    return { id: db.last[db.guest]?.requestKey === payload.key ? db.last[db.guest].id : null }
-  let result
-  if (staff && action === 'manage') result = manage(db, payload)
-  else if (!staff && ['submit', 'basket'].includes(action))
-    result = edit(db, payload, action === 'submit')
-  else check(false, 'Unavailable in preview.')
-  save()
-  return result
+  if (action === 'dashboard') return dashboard(db)
+  if (action === 'manage') return manage(db, payload)
+  check(db.owners[uid - 1], 'Choose your name to open your tab.')
+  if (action === 'state') return state(db, uid)
+  if (action === 'lookup')
+    return { id: db.orders.find((o) => o.owner === uid && o.requestKey === payload.key)?.id }
+  if (['submit', 'basket'].includes(action)) return edit(db, uid, payload, action === 'submit')
+  check(false)
 }

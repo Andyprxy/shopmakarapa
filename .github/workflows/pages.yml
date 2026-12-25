@@ -18,9 +18,9 @@ jobs:
       - name: Stage the public site only
         run: |
           mkdir public
-          cp --parents index.html {account,admin,basket,history,menu,product,receipt,review,verify,vip}/index.html admin/{accounts,inventory,menu,orders,overview,packages,preparation,procurement,reports,settings}/index.html public/
+          cp --parents index.html {account,admin,basket,history,menu,product,receipt,review,verify,vip}/index.html admin/{inventory,orders,overview,tabs}/index.html public/
           cp -R assets public/
-          test "$(find public -name index.html | wc -l)" -eq 21
+          test "$(find public -name index.html | wc -l)" -eq 15
           touch public/.nojekyll
       - uses: actions/upload-pages-artifact@v3
         with:

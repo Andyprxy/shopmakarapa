@@ -1,579 +1,861 @@
 import {
   app,
-  demo,
   $,
   $$,
-  link,
   url,
+  page,
+  h,
   api,
   session,
-  brand,
-  ref,
-  h,
   icon,
   money,
-  page,
+  ref,
+  date,
+  clock,
   stamp,
   norm,
   notify,
   failure,
-  logout,
-  go,
 } from './ui.js'
+import { active, name, steps } from './preview.js'
 import { art } from './art.js'
-const section = page.split('/')[1],
-  me = session.staff
-const label = (s) => s[0].toUpperCase() + s.slice(1)
-const name = (p) => (p.brand + ' ' + p.variant).trim()
-const active = ['Submitted', 'Confirmed', 'Preparing', 'Ready']
-const roles = ['management', 'finance', 'stock', 'bar']
+
+const section = page.split('/')[1]
+const titles = { overview: 'Overview', orders: 'Orders', tabs: 'Tabs', inventory: 'Inventory' }
+const labels = ['Under 30%', '30–69%', '70–99%', 'Fully used']
+const stockLabels = ['In stock', 'Low stock', 'Sold out']
+const params = new URLSearchParams(location.search)
+const filters = {
+  search: '',
+  category: '',
+  level: params.get('level') || '',
+  pkg: '',
+  table: '',
+  status: 'Open',
+}
+const view = { period: 24 }
 let data,
-  search = '',
-  status = 'active',
-  savedCsv = '',
-  currentRequest = false
-const btn = (text, action, attr = '', cls = 'secondary') =>
-  `<button type="button" class="btn ${cls}" data-click="${action}" ${attr}>${text}</button>`
-const input = (key, title, value = '', type = 'text', props = 'required') =>
-  `<label>${title}<input type="${type}" name="${key}" value="${h(value)}" ${props}></label>`
-const cash = (key, title, value = 0, negative = false) =>
-  input(
-    key,
-    title,
-    value / 100,
-    'number',
-    'required step=".01" ' + (negative ? '' : 'min="0"') + ' data-money',
-  )
-const check = (key, title, value) =>
-  `<label class="check"><input type="checkbox" name="${key}" ${value ? 'checked' : ''}>${title}</label>`
-function select(key, title, options, value) {
-  return `<label>${title}<select name="${key}">${options
-    .map((o) => {
-      const [v, t] = Array.isArray(o) ? o : [o, label(o)]
-      return `<option value="${h(v)}" ${value === v ? 'selected' : ''}>${h(t)}</option>`
-    })
-    .join('')}</select></label>`
-}
-const form = (action, id, fields, submit = 'Save', cls = '') =>
-  `<form data-action="${action}" data-id="${id || ''}" class="fields ${cls}">${fields}<button type="submit" class="btn">${submit}</button><div class="all" role="alert"></div></form>`
-const block = (key, title, body, opened = false) =>
-  `<details class="card" id="${key}" ${opened ? 'open' : ''}><summary>${title}</summary><div class="stack">${body}</div></details>`
-const find = (hint = 'Search') =>
-  `<label class="input query">${icon('search')}<input id="query" type="search" placeholder="${hint}" aria-label="${hint}" value="${h(search)}"></label>`
-const searchable = (q) => 'data-search="' + h(norm(q)) + '"'
-const sum = (list, key) => list.reduce((n, x) => n + x[key], 0)
-const metric = (k, v) => `<div class="card metric"><small>${k}</small><strong>${v}</strong></div>`
-function overview() {
-  const a = data.owners
-  return `<div class="metrics">${metric('VIP tables', a.length)}${metric('Allocated', money(sum(a, 'allocation')))}${metric('Committed', money(sum(a, 'spent')))}${metric('Remaining', money(sum(a, 'available')))}${metric('Untouched', a.filter((x) => x.untouched).length)}${metric('Pending orders', data.pending)}${metric('Products short', data.stock.filter((x) => x.shortage > 0).length)}${metric('Units short', sum(data.stock, 'shortage'))}</div>
- <h2>Shortages</h2><div class="list">${
-   data.stock
-     .filter((x) => x.shortage)
-     .map(
-       (x) =>
-         `<div class="spread"><span>${h(name(x))} · ${h(x.unit)}</span><b>${x.shortage} short</b></div>`,
-     )
-     .join('') || '<p>All outstanding quantities covered.</p>'
- }</div>
- <div class="toolbar"><h2>Table usage</h2>${find('Table or owner')}</div>
- <div class="list">${a.map((x) => `<div class="usage" ${searchable('VIP ' + x.number + ' ' + x.name)}><div><b>VIP ${h(x.number)} · ${h(x.name)}</b><small>${h(x.packageName)}</small></div><div><div class="bar"><i style="width:${x.allocation ? (x.spent / x.allocation) * 100 : 0}%"></i></div><small>${money(x.spent)} of ${money(x.allocation)}</small></div><b>${money(x.available)} left</b></div>`).join('')}</div>`
-}
-function ownerForm(o = {}) {
-  return form(
-    'owner',
-    o.id,
-    input('number', 'Table number', o.number, 'text', 'pattern="[0-9]{1,6}" required') +
-      input('name', 'Registered name', o.name) +
-      select(
-        'package',
-        'Package',
-        data.packages.map((p) => [p.id, p.name]),
-        o.package,
-      ) +
-      input('contact', 'Trusted contact', o.contact, 'text', '') +
-      check('paid', 'Payment verified', o.paid) +
-      check('verified', 'Contact verified', o.verified) +
-      check('adult', 'Age 18+ checked', o.adult) +
-      (o.id
-        ? '<p class="all">Saving revokes the current code and sessions. Adjust the existing balance separately.</p>'
-        : ''),
-    o.id ? 'Save & revoke access' : 'Create owner',
-  )
-}
-function accounts() {
-  if (demo)
-    return `<p>Sample accounts only. Owner verification, private codes and CSV imports require a connected backend.</p>${find('Table or owner')}<div class="list">${data.owners.map((o) => `<div ${searchable('VIP ' + o.number + ' ' + o.name)}>${block('owner' + o.id, `<span>VIP ${h(o.number)} · ${h(o.name)}<small>${h(o.packageName)}</small></span><b>${money(o.available)}</b>`, form('adjust', o.id, cash('amount', 'Sample change (R)', 0, true) + input('reason', 'Sample reason'), 'Adjust sample balance'))}</div>`).join('')}</div>`
-  return (
-    block('new', 'Add table owner', ownerForm()) +
-    block(
-      'import',
-      'Import owners from CSV',
-      `<p>Use international phone numbers or email addresses. Enter yes or no for each check. Verify payment and owner details first.</p>
- ${btn('Download template', 'template')}<input id="file" type="file" accept=".csv,text/csv" aria-label="Owners CSV"><div id="preview" class="stack"></div>`,
-    ) +
-    `<div class="toolbar">${find('Table, name or contact')}${btn('Select visible', 'select')}${btn('Issue / rotate selected', 'bulk')}</div>
- <p>New codes replace current codes and end active sessions. Share each code privately with its owner.</p>
- <div class="list">${data.owners
-   .map(
-     (
-       o,
-     ) => `<div class="holder" ${searchable('VIP ' + o.number + ' ' + o.name + ' ' + o.contact)}><label class="check"><input type="checkbox" aria-label="Select VIP ${h(o.number)}" data-owner="${o.id}"></label>
- ${block(
-   'owner' + o.id,
-   `<span>VIP ${h(o.number)} · ${h(o.name)}<small>${h(o.packageName)} · ${o.paid ? 'Paid' : 'Payment pending'} · ${o.issued ? 'Code active' : 'No code'}</small></span><b>${money(o.available)}</b>`,
-   `<div class="toolbar">${btn('Issue / rotate code', 'issue', 'data-id="' + o.id + '"')}${btn('Revoke access', 'revoke', 'data-id="' + o.id + '"')}</div>
- <h3>Owner details</h3>${ownerForm(o)}
- <h3>Balance adjustment</h3><p>Allocation including adjustments · ${money(o.allocation)}</p>
- ${form('adjust', o.id, cash('amount', 'Signed change (R)', 0, true) + input('reason', 'Reason'), 'Apply adjustment')}`,
- )}
- </div>`,
-   )
-   .join('')}</div>`
-  )
-}
-function packages() {
-  const edit = (p = {}) =>
-    form(
-      'package',
-      p.id,
-      input('name', 'Name', p.name) +
-        cash('price', 'Package price (R)', p.price) +
-        cash('allowance', 'Drinks allowance (R)', p.allowance),
-    )
-  return (
-    '<p>Allowances apply to new owners. Use an adjustment in Accounts to change an existing balance.</p>' +
-    block('new', 'New package', edit()) +
-    data.packages
-      .map((p) =>
-        block('pack' + p.id, h(p.name) + ' · ' + money(p.price) + ' / ' + money(p.allowance), edit(p)),
-      )
-      .join('')
-  )
-}
-function menu() {
-  const edit = (p = {}) =>
-    form(
-      'product',
-      p.id,
-      input('brand', 'Brand', p.brand) +
-        input('variant', 'Variant', p.variant, 'text', '') +
-        input('category', 'Category', p.category) +
-        input('unit', 'Unit', p.unit) +
-        cash('price', 'Price per unit (R)', p.price) +
-        input('keywords', 'Search aliases', p.keywords, 'text', '') +
-        (demo
-          ? ''
-          : input('photo', 'Photo filename', p.photo, 'text', 'placeholder="e.g. bottle.webp"')) +
-        check('active', 'Available', p.active ?? 1) +
-        check('featured', 'Featured', p.featured) +
-        check('free', 'Alcohol-free', p.free),
-    )
-  return `<p>${demo ? 'Changes affect this preview only. All sample items use illustrations.' : 'Place approved images in assets/products and enter their filenames here.'}</p>${block('new', 'New product', edit())}${find('Search the catalogue')}<div class="list">${data.products.map((p) => `<div ${searchable(name(p) + ' ' + p.category + ' ' + p.keywords)}>${block('product' + p.id, `<span class="line">${art(p)}<span>${h(name(p))}<small>${h(p.category)} · ${h(p.unit)} · ${p.active ? 'Available' : 'Off menu'}</small></span></span><b>${money(p.price)}</b>`, edit(p))}</div>`).join('')}</div>`
-}
-function packing(o, prep) {
-  return o.items
+  modal,
+  busy = false,
+  draft,
+  stockRows = []
+const sum = (list, key) => list.reduce((a, v) => a + v[key], 0)
+const usage = (u) => (u.allocation ? u.spent / u.allocation : 0)
+const band = (u) => (usage(u) >= 1 ? 3 : usage(u) >= 0.7 ? 2 : usage(u) >= 0.3 ? 1 : 0)
+const level = (p) => (!p.left ? 2 : p.left <= 5 ? 1 : 0)
+const badge = (status) => `<span class="badge ${status.split(' ')[0].toLowerCase()}">${h(status)}</span>`
+const product = (id) => data.stock.find((p) => p.id === id)
+const user = (id) => data.owners.find((u) => u.id === id)
+const isOpen = () => data.event[data.event.phase] === 'open'
+const match = (terms, text) =>
+  norm(terms)
+    .split(/\s+/)
+    .every((word) => norm(text).includes(word))
+const options = (list, selected) =>
+  list
     .map(
-      (i) => `<div class="spread pack">
- <label class="check"><input type="checkbox" data-order="${o.id}" data-product="${i.product}" ${i.packed_at ? 'checked' : ''} ${o.status === 'Preparing' && prep ? '' : 'disabled'}>
- <span>${i.qty} × ${h(i.name)}<small>${h(i.unit)} ${i.packed_at ? ' · ' + h(i.packed_by) + ' · ' + stamp(i.packed_at) : ''}</small></span></label>${prep ? '' : '<b>' + money(i.qty * i.price) + '</b>'}</div>`,
+      ([value, label]) =>
+        `<option value="${h(value)}" ${String(selected) === String(value) ? 'selected' : ''}>${h(label)}</option>`,
     )
     .join('')
-}
-function queue() {
-  const prep = section === 'preparation',
-    canAct = me.sections.includes('orders')
-  let orders = [...data.orders]
-  if (prep) orders.sort((a, b) => a.number.localeCompare(b.number))
-  const stages = [...active, 'Delivered', 'Cancelled', 'Declined']
-  return `<div class="toolbar no-print">${find('Table, reference, owner or status')}${select('status', 'Show', ['active', 'all', ...stages], status)}
- ${prep ? btn('Print packing sheets', 'print') : link('admin/preparation/', 'Packing lists', 'btn secondary')}</div>
- <div class="queue">${orders
-   .map((o) => {
-     const next = stages[stages.indexOf(o.status) + 1],
-       current = active.includes(o.status)
-     const ready = o.items.every((i) => i.packed_at)
-     const advance =
-       canAct && current
-         ? `<div class="stack no-print">
- ${o.status === 'Preparing' && !ready ? (prep ? '<p>Check all packed items before marking ready.</p>' : link('admin/preparation/?id=' + o.id, 'Pack order ' + icon('next'), 'btn')) : form('progress', o.id, '<input type="hidden" name="status" value="' + next + '">' + (next === 'Delivered' && o.items.some((i) => i.alcohol) ? check('ageChecked', 'I verified age & service eligibility', false) : ''), 'Mark ' + next)}
- ${block('service' + o.id, 'Age & service', form('service', o.owner, check('adult', 'Age 18+ verified', o.adult) + check('service', 'Service enabled', o.service), 'Update service'))}
- ${block('cancel' + o.id, 'Cancel or decline', form('progress', o.id, select('status', 'Action', ['Cancelled', 'Declined']) + input('reason', 'Reason shown to owner'), 'Confirm & credit ' + money(o.total)))}</div>`
-         : ''
-     return `<article class="card stack" id="order${o.id}" data-status="${o.status}" ${searchable('VIP ' + o.number + ' ' + Number(o.number) + ' ' + ref(o.id) + ' ' + o.name + ' ' + o.status)}>
- <div class="spread"><h2>VIP ${h(o.number)}</h2><span class="tag">${o.status}</span></div>
- <div><b>${h(o.name)}</b><small>${ref(o.id)} · ${stamp(o.created)}</small></div>
- ${packing(o, prep)}
- ${prep ? '' : '<div class="spread"><b>Total</b><b>' + money(o.total) + '</b></div>'}
- ${!o.service ? '<p class="warning">Service paused</p>' : ''}
- ${!o.adult ? '<p class="warning">Age check needed</p>' : ''}
- ${advance}
- ${block('trail' + o.id, 'Status timeline', o.timeline.map((t) => `<p>${t.status} · ${h(t.actor)}<small>${stamp(t.time)} ${h(t.reason)}</small></p>`).join(''), !current)}
- </article>`
-   })
-   .join('')}</div><p id="none" hidden>No matching orders.</p>`
-}
-function inventory() {
-  const buying = section === 'procurement'
-  return `<div class="toolbar">${find('Product or unit')}${btn('Export CSV', 'stock')}${buying ? btn('Print', 'print') : ''}</div>
- <p>Quantities are in the listed units. Shortage is outstanding demand less stock on hand, with a minimum of zero.</p>
- <div class="list">${
-   data.stock
-     .filter((p) => !buying || p.required)
-     .map(
-       (p) => `<div class="inventory" ${searchable(name(p) + ' ' + p.unit)}>
- <div><b>${h(name(p))}</b><small>${h(p.unit)}</small></div>
- ${[
-   ['stock', 'On hand'],
-   ['reserved', 'Reserved'],
-   ['required', 'Required'],
-   ['shortage', 'Short'],
- ]
-   .map(
-     ([key, title]) =>
-       `<div ${key === 'shortage' && p[key] ? 'class="short"' : ''}><small>${title}</small><b>${p[key]}</b></div>`,
-   )
-   .join('')}
- ${buying ? '' : form('stock', p.id, input('stock', 'New count', p.stock, 'number', 'required min="0"') + '<input type="hidden" name="previous" value="' + p.stock + '">', 'Save')}</div>`,
-     )
-     .join('') || '<p>No outstanding orders.</p>'
- }</div>`
-}
-function reports() {
-  const net = sum(data.ledger, 'amount'),
-    balance = sum(data.owners, 'available')
-  const spending = sum(
-    data.orders.filter((o) => !['Cancelled', 'Declined'].includes(o.status)),
-    'total',
+const tableChoices = () => data.owners.map((u) => [u.id, 'VIP ' + u.number + ' · ' + u.name])
+const categories = () => [...new Set(data.stock.map((p) => p.category))].sort().map((c) => [c, c])
+const link = (to, label, cls = 'text-btn') =>
+  `<a class="${cls}" href="${url('admin/' + to)}">${label}</a>`
+const btn = (action, label, id = '', cls = 'text-btn', attr = '') =>
+  `<button type="button" data-act="${action}" data-id="${id}" class="${cls}" ${attr}>${label}</button>`
+const search = (id, label, placeholder, value = '') =>
+  `<label class="finder">${label}<span>${icon('search', 18)}<input id="${id}" type="search" value="${h(value)}" placeholder="${placeholder}" autocomplete="off"></span></label>`
+const searchField = (placeholder) => search('lookup', 'Search', placeholder, filters.search)
+const select = (id, label, choices, selected = filters[id]) =>
+  `<label>${label}<select id="${id}">${options(choices, selected)}</select></label>`
+const stats = (rows) =>
+  `<div class="stats">${rows.map(([k, v]) => `<div>${k}<b>${v}</b></div>`).join('')}</div>`
+const blanks = (n, text) => `<tr><td class="empty" colspan="${n}">${text}</td></tr>`
+const actions = () => btn('manual', icon('plus', 18) + ' New order', '', 'primary')
+const heading = (extra = '') => `<div class="topline">
+  <div><p class="kicker">Makarapa Day / VIP desk</p><h1>${titles[section]}</h1></div>
+  <div class="tools">${extra}</div>
+</div>`
+const toolbar = (fields) => `<div class="toolbar">${fields}${btn('clear', 'Clear filters')}</div>`
+const avatar = (u) =>
+  `<span class="avatar color-${u.id % 5}">${h(
+    u.name
+      .split(' ')
+      .map((x) => x[0])
+      .join(''),
+  )}</span>`
+const client = (u) =>
+  `<div class="client">${avatar(u)}<div><b>${h(u.name)}</b><small>${u.untouched ? 'Unused' : u.available ? 'Active' : 'Fully used'}${u.service ? '' : ' · Paused'}</small></div></div>`
+const statusButton = () =>
+  btn(
+    'service',
+    `<i class="led ${isOpen() ? '' : 'off'}"></i>${data.event.phase === 'preorders' ? 'Pre-orders' : 'Event day'} ${data.event[data.event.phase]} ${icon('down', 16)}`,
+    '',
+    'outline',
   )
-  return `<div class="metrics">${metric('Ledger balance', money(net))}${metric('Table balances', money(balance))}${metric('Net orders', money(spending))}${metric('Discrepancy', money(Math.abs(net - balance) + Math.abs(spending - sum(data.owners, 'spent'))))}</div>
- <h2>Download CSV</h2><p>Financial columns use integer cents. Times are in UTC.</p>
- ${['balances', 'ledger', 'orders', 'items', 'stock'].map((k) => btn(label(k) + ' CSV', k)).join('')}`
-}
-function settings() {
-  const e = data.event,
-    i = data.integration,
-    states = ['open', 'paused', 'closed']
-  return (
-    block(
-      'event',
-      'Event & ordering',
-      form(
-        'event',
-        null,
-        select(
-          'phase',
-          'Current phase',
-          [
-            ['preorders', 'Pre-orders'],
-            ['service', 'Event day'],
-          ],
-          e.phase,
-        ) +
-          select('preorders', 'Pre-orders', states, e.preorders) +
-          select('service', 'Event day', states, e.service) +
-          check('strict', 'Strict stock for pre-orders', e.strict) +
-          (demo
-            ? ''
-            : ['anniversary', 'theme', 'date', 'venue', 'location', 'support']
-                .map((k) => input(k, label(k), e[k], k === 'date' ? 'date' : 'text'))
-                .join('') + check('whatsapp', 'WhatsApp channel confirmed', e.whatsapp)),
-        'Save event',
-      ),
-      true,
-    ) +
-    (demo
-      ? ''
-      : block(
-          'team',
-          'Staff access',
-          form(
-            'staff',
-            null,
-            input('name', 'New staff name') + select('role', 'Role', roles, 'bar'),
-            'Create staff',
-          ) +
-            data.staff
-              .map((a) =>
-                a.id === me.id
-                  ? '<p>' + h(a.name) + ' · Signed in</p>'
-                  : form(
-                      'staff',
-                      a.id,
-                      select('role', h(a.name), roles, a.role) +
-                        check('enabled', 'Access enabled', a.enabled),
-                      'Update access',
-                    ),
-              )
-              .join(''),
-        )) +
-    block(
-      'integration',
-      'Integrations',
-      `${demo ? '<p>Preview only. No requests are sent to n8n.</p>' : '<p>Backend · n8n</p><p>Verification · ' + (i.verification ? 'Configured' : 'Locked') + '</p>'}`,
-    ) +
-    block(
-      'audit',
-      'Audit log · latest 500',
-      data.audit
-        .map(
-          (a) =>
-            `<div><b>${h(a.actor)} · ${h(a.action)}</b><small>${stamp(a.time)}</small><p>${h(a.detail)}</p></div>`,
-        )
-        .join(''),
-    )
-  )
-}
-function filter() {
-  let n = 0
-  for (const el of $$('[data-search]')) {
-    const state = el.dataset.status
-    el.hidden =
-      !el.dataset.search.includes(norm(search)) ||
-      (!!state &&
-        !(status === 'all' || status === state || (status === 'active' && active.includes(state))))
-    if (!el.hidden) n++
-  }
-  if ($('#none')) $('#none').hidden = n > 0
+function frame() {
+  app.innerHTML = `<header class="adminbar"><div>
+    <a class="logotype" href="${url('admin/overview/')}"><img src="${url('assets/brand/mark.svg')}" alt="MD"><span>Makarapa Day<small>VIP ADMIN</small></span></a>
+    <nav aria-label="Admin">${Object.entries(titles)
+      .map(
+        ([key, title]) =>
+          `<a href="${url('admin/' + key + '/')}" ${section === key ? 'aria-current="page"' : ''}>${icon(key, 19)} ${title} ${key === 'orders' ? '<span id="pending">' + data.pending + '</span>' : ''}</a>`,
+      )
+      .join('')}</nav>
+    <a class="guestlink" href="${url(session.signed ? 'vip/' : '')}">Guest view ${icon('up', 17)}</a>
+  </div></header>
+  <main class="desk" id="desk"></main>
+  <footer class="desk-footer">Demo data · Saved in this browser · South African time</footer>
+  <dialog aria-labelledby="dialogtitle" id="modal"></dialog>`
+  modal = $('#modal')
+  modal.addEventListener('close', () => {
+    draft = null
+    refresh()
+  })
 }
 function render() {
-  const opened = $$('details[open]').map((d) => d.id),
-    y = scrollY
-  const body = {
-    overview,
-    accounts,
-    packages,
-    menu,
-    orders: queue,
-    preparation: queue,
-    inventory,
-    procurement: inventory,
-    reports,
-    settings,
-  }[section]()
-  app.innerHTML = `<div class="staff">
- <aside>${brand('admin/' + me.sections[0] + '/')}<nav>${me.sections.map((k) => link('admin/' + k + '/', label(k), section === k ? 'selected' : '')).join('')}</nav>
- ${select('destination', 'Section', me.sections, section)}
- <div><b>${h(me.name)}</b><small>${h(me.role)}</small></div><button data-click="logout">${icon('exit')} ${demo ? 'Exit' : 'Sign out'}</button></aside>
- <main class="stack">
- <div class="spread"><div><p class="eyebrow">${demo ? 'Staff preview' : 'Makarapa Day'}</p><h1>${label(section)}</h1></div>${btn(icon('history') + ' Refresh', 'refresh', '', 'secondary no-print')}</div>
- ${demo ? link('', 'Guest preview ' + icon('up', 16), 'plain start') : session.capabilities?.staffChanges === true ? '' : '<p class="warning">Read-only access. Changes are currently disabled.</p>'}
- <div id="issued" class="card stack" hidden></div>
- ${body}</main></div>`
-  for (const key of opened) {
-    const el = document.getElementById(key)
-    if (el) el.open = true
+  $('#pending').textContent = data.pending
+  $('#desk').innerHTML = { overview, orders, tabs, inventory }[section]()
+  if (section !== 'overview') list()
+  else bindChart()
+}
+function list() {
+  $('#listing').innerHTML = { orders: orderList, tabs: tabList, inventory: inventoryList }[section]()
+}
+
+// OVERVIEW
+function overview() {
+  const { owners, orders, pending, stock } = data
+  const allocated = sum(owners, 'allocation'),
+    used = sum(owners, 'spent')
+  const unused = owners.filter((u) => u.untouched).length
+  const shipped = orders.filter((o) => o.status === 'Delivered').length
+  const need = stock.filter((p) => level(p)).sort((a, b) => a.left - b.left)
+  const kpis = [
+    ['tab', 'Allocated tabs', money(allocated), owners.length + ' VIP tables', 'tabs/'],
+    ['graph', 'Total spent', money(used), 'Across ' + (owners.length - unused) + ' tables', 'tabs/'],
+    ['tabs', 'Balance left', money(allocated - used), unused + ' unused tabs', 'tabs/'],
+    [
+      'orders',
+      'Open orders',
+      pending,
+      orders.filter((o) => o.status === 'Submitted').length + ' awaiting confirmation',
+      'orders/',
+    ],
+  ]
+  return `${heading(statusButton() + actions())}
+    <div class="metrics">${kpis.map(([ic, title, v, detail, to]) => link(to, `<div><span>${title}</span><strong>${v}</strong><small>${detail}</small></div><i>${icon(ic, 21)}</i>`, 'panel kpi')).join('')}</div>
+    <div class="overview-grid">
+      <section class="panel spend">
+        <div class="panelhead"><h2>Tab spending</h2>
+        <select id="period" aria-label="Spending period">${options(
+          [
+            [24, 'Last 24 hours'],
+            [168, 'Last 7 days'],
+          ],
+          view.period,
+        )}</select></div>
+        <div id="chart"></div>
+      </section>
+      <section class="panel rings"><div class="panelhead"><h2>Event progress</h2></div>
+      ${[
+        [used, allocated, 'Tab usage', money(used) + ' of ' + money(allocated), '#2166df'],
+        [
+          owners.length - unused,
+          owners.length,
+          'Tables with orders',
+          owners.length - unused + ' of ' + owners.length + ' tables',
+          '#049e88',
+        ],
+        [
+          shipped,
+          shipped + pending,
+          'Orders delivered',
+          shipped + ' of ' + (shipped + pending) + ' orders',
+          '#8a61d7',
+        ],
+      ]
+        .map(([n, max, title, sub, color]) => {
+          const pc = max ? (n * 100) / max : 0
+          return `<div class="ringrow"><div class="ring" style="--value:${pc}%;--hue:${color}"><b>${Math.round(pc)}%</b></div><div><b>${title}</b><small>${sub}</small></div></div>`
+        })
+        .join('')}</section>
+      <section class="panel"><div class="panelhead"><h2>Open orders</h2>${link('orders/', 'View orders ' + icon('next', 16))}</div>
+      ${
+        orders
+          .filter(active)
+          .slice(0, 4)
+          .map(
+            (o) => `<button data-act="order" data-id="${o.id}" class="recent">${avatar(user(o.owner))}
+        <span><b>${h(o.name)}</b><small>VIP ${o.number} · ${ref(o.id)} · ${clock(o.created)}</small></span>${badge(o.status)}<b>${money(o.total)}</b>${icon('next', 16)}</button>`,
+          )
+          .join('') || '<p class="empty">All orders processed.</p>'
+      }</section>
+      <section class="panel alerts"><div class="panelhead"><h2>Stock alerts</h2>${link('inventory/?level=alerts', 'View all (' + need.length + ') ' + icon('next', 16))}</div>
+      ${
+        need
+          .slice(0, 4)
+          .map(
+            (p) =>
+              `<button class="recent" data-act="stock" data-id="${p.id}">${art(p)}<span><b>${h(name(p))}</b><small>${h(p.unit)}</small></span>${badge(p.left ? p.left + ' left' : 'Sold out')}</button>`,
+          )
+          .join('') || '<p class="empty">All products in stock.</p>'
+      }</section>
+    </div>`
+}
+function bindChart() {
+  const days = view.period === 168
+  const n = days ? 7 : 12,
+    end = Date.now(),
+    dt = (view.period * 3600000) / n
+  const start = end - dt * n
+  const totals = Array(n + 1).fill(0)
+  for (const o of data.orders) {
+    if (!active(o) && o.status !== 'Delivered') continue
+    const time = Date.parse(o.created)
+    if (time >= start && time <= end) totals[Math.max(1, Math.ceil((time - start) / dt))] += o.total
   }
-  $('aside select').onchange = (e) => go('admin/' + e.target.value + '/')
-  if ($('#query'))
-    $('#query').oninput = (e) => {
-      search = e.target.value
-      filter()
-    }
-  if ($('.toolbar select'))
-    $('.toolbar select').onchange = (e) => {
-      status = e.target.value
-      filter()
-    }
-  filter()
-  if (!demo && session.capabilities?.staffChanges !== true)
-    for (const c of $$(
-      'form input,form select,form button,[data-product],[data-owner],#file,[data-click=bulk],[data-click=select],[data-click=issue],[data-click=revoke]',
-    ))
-      c.disabled = true
-  if ($('#file')) $('#file').onchange = preview
-  window.scrollTo(0, y)
+  for (let i = 1; i <= n; i++) totals[i] += totals[i - 1]
+  const high = Math.max(40000, Math.ceil(totals[n] / 4000000) * 4000000)
+  const label = (i) => (days ? date(start + dt * i).slice(0, 6) : clock(start + dt * i))
+  const points = totals.map((v, i) => [(i * 100) / n, 100 - (v * 100) / high])
+  const trace = points.map(([x, y]) => x + ',' + y).join(' ')
+  const moneyShort = (v) => (v >= 100000 ? 'R' + v / 100000 + 'k' : money(v))
+  $('#chart').innerHTML =
+    `<div class="chart-summary"><b>${money(totals[n])}</b><span>Cumulative spend</span></div>
+    <div class="plot">
+    ${[0, 1, 2, 3, 4].map((i) => `<div class="tick" style="bottom:${25 * i}%"><span>${moneyShort((high * i) / 4)}</span></div>`).join('')}
+    <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
+      <defs><linearGradient x1="0" x2="0" y1="0" y2="1" id="blue"><stop stop-color="#307bea" stop-opacity=".27"/><stop offset="1" stop-color="#b6dbfc" stop-opacity=".08"/></linearGradient></defs>
+      <polygon points="0,100 ${trace} 100,100" fill="url(#blue)"/>
+      <polyline points="${trace}" fill="none" stroke="#1e68dd" stroke-width="3" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+    </svg>
+    ${points
+      .map(
+        (
+          [x, y],
+          i,
+        ) => `<button class="point" style="left:${x}%;top:${y}%" aria-label="${label(i)} · ${money(totals[i])}"><span>${label(i)} · ${money(totals[i])}</span></button>
+      ${!days && i % 2 ? '' : `<small class="xlab ${(days ? ![0, 2, 4, 7].includes(i) : i % 4) ? 'skip' : ''}" style="left:${x}%">${label(i)}</small>`}`,
+      )
+      .join('')}
+    </div>`
 }
-function csv(file, rows) {
-  const cell = (v) => {
-    const val = String(v ?? '')
-    return (
-      '"' +
-      (typeof v === 'string' && /^[\s]*[=+\-@]/.test(val) ? "'" : '') +
-      val.replaceAll('"', '""') +
-      '"'
-    )
-  }
-  const blob = new Blob(['\ufeff' + rows.map((row) => row.map(cell).join(',')).join('\r\n')], {
-    type: 'text/csv;charset=utf-8',
-  })
-  const a = document.createElement('a')
-  a.download = file + '.csv'
-  a.href = URL.createObjectURL(blob)
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000)
+
+// TABS
+function tabs() {
+  return (
+    heading(actions()) +
+    `<div class="panel">
+  ${toolbar(
+    select('pkg', 'Package', [['', 'All packages'], ...data.packages.map((p) => [p.id, p.name])]) +
+      select('table', 'Table', [['', 'All tables'], ...tableChoices()]) +
+      select('level', 'Tab progress', [
+        ['', 'All usage'],
+        ['unused', 'Unused'],
+        ...labels.map((s, i) => [i, s]),
+      ]) +
+      searchField('Client or table'),
+  )}
+  <div id="listing"></div></div>`
+  )
 }
-function exportData(k) {
-  let rows
-  if (k === 'template')
-    return csv(k, [['number', 'name', 'package', 'contact', 'verified', 'paid', 'adult']])
-  if (k === 'stock') rows = data.stock.filter((x) => section !== 'procurement' || x.required)
-  if (k === 'ledger') rows = data.ledger
-  if (k === 'balances') rows = data.owners
-  if (k === 'orders')
-    rows = data.orders.map(({ timeline, items, ...o }) => ({ ...o, reference: ref(o.id) }))
-  if (k === 'items')
-    rows = data.orders.flatMap((o) =>
-      o.items.map((i) => ({ ...i, number: o.number, status: o.status, total: i.qty * i.price })),
-    )
-  if (!rows?.length) return notify('No records to export.')
-  const keys = Object.keys(rows[0])
-  csv(k, [keys, ...rows.map((r) => keys.map((key) => r[key]))])
+function progress(u) {
+  return `<div class="progress band${band(u)}">
+    <div><b>${money(u.spent)} spent</b><b>${+(100 * usage(u)).toFixed(1)}%</b></div>
+    <div class="track"><i style="width:${usage(u) * 100}%"></i></div>
+    <div><small>${money(u.available)} left</small><small>${money(u.allocation)} total</small></div>
+  </div>`
 }
-async function preview(e) {
-  const box = $('#preview')
-  box.textContent = ''
-  try {
-    savedCsv = await e.target.files[0].text()
-    const { rows } = await api('manage', { action: 'import', csv: savedCsv })
-    box.innerHTML =
+function tabList() {
+  const rows = data.owners.filter(
+    (u) =>
+      (!filters.pkg || u.package === +filters.pkg) &&
+      (!filters.table || u.id === +filters.table) &&
+      (!filters.level || (filters.level === 'unused' ? u.untouched : band(u) === +filters.level)) &&
+      match(
+        filters.search,
+        [
+          u.name,
+          'VIP ' + u.number,
+          u.packageName,
+          ...data.orders.filter((o) => o.owner === u.id).map((o) => ref(o.id)),
+        ].join(' '),
+      ),
+  )
+  return `${stats([
+    ['Tables', rows.length],
+    ['Unused', rows.filter((u) => u.untouched).length],
+    ['Allocated', money(sum(rows, 'allocation'))],
+    ['Total spent', money(sum(rows, 'spent'))],
+    ['Balance left', money(sum(rows, 'available'))],
+  ])}
+    <div class="keys">${labels.map((label, i) => `<span class="band${i}"><i></i>${label}</span>`).join('')}</div>
+    <table class="tabgrid"><thead><tr><th>Client</th><th>Table</th><th>Last order</th><th>Tab progress</th><th>Actions</th></tr></thead>
+    <tbody>${
+      rows
+        .map((u) => {
+          const last = data.orders.find((o) => o.owner === u.id)
+          return `<tr>
+        <td>${client(u)}</td>
+        <td><b>VIP ${u.number}</b><small>${u.packageName}</small></td>
+        <td>${last ? `<b>${money(last.total)}${!active(last) && last.status !== 'Delivered' ? ' · credited' : ''}</b><small>${date(last.created)} · ${clock(last.created)}</small>` : '<small>No orders yet</small>'}</td>
+        <td>${progress(u)}</td>
+        <td><div class="rowtools">${btn('manual', icon('plus', 15) + ' Place order', u.id, 'text-btn', u.available && u.service && isOpen() ? '' : 'disabled')}
+        ${btn('history', icon('history', 15) + ' History', u.id)}</div></td>
+      </tr>`
+        })
+        .join('') || blanks(5, 'No matching tables. Clear filters to see all clients.')
+    }</tbody></table>`
+}
+
+// ORDERS
+function orders() {
+  return (
+    heading(statusButton() + actions()) +
+    `<div class="panel queue">
+    ${toolbar(
+      searchField('Name, table, order or drink') +
+        select(
+          'status',
+          'Status',
+          ['Open', ...steps, 'Cancelled', 'Declined', 'All'].map((x) => [
+            x,
+            x === 'Open' ? 'Open orders' : x === 'All' ? 'All orders' : x,
+          ]),
+        ) +
+        select('table', 'Table', [['', 'All tables'], ...tableChoices()]),
+    )}
+    <div id="listing"></div></div>`
+  )
+}
+function orderList() {
+  const matching = data.orders.filter(
+    (o) =>
+      (!filters.table || o.owner === +filters.table) &&
+      match(
+        filters.search,
+        [o.name, 'VIP ' + o.number, ref(o.id), o.source, ...o.items.map((i) => i.name)].join(' '),
+      ),
+  )
+  const byStatus = (s) =>
+    matching.filter((o) => (s === 'Open' ? active(o) : s === 'All' || o.status === s))
+  const rows = byStatus(filters.status)
+  return `<div class="queue-tabs">${['Open', ...steps].map((s) => btn('status', s + ' <b>' + byStatus(s).length + '</b>', s, filters.status === s ? 'picked' : '')).join('')}</div>
+   <table class="ordergrid"><thead><tr><th>Order</th><th>Table / Client</th><th>Items</th><th>Total</th><th>Status</th><th>Action</th></tr></thead>
+    <tbody>${
       rows
         .map(
-          (r) =>
-            `<p>VIP ${h(r.number)} · ${h(r.name)} · ${h(r.packageName)} · ${h(r.contact)} · ${r.paid ? 'Paid' : 'Unpaid'} · ${r.verified ? 'Verified' : 'Unverified'} · ${r.adult ? '18+' : 'Age pending'}</p>`,
+          (o) => `<tr>
+      <td><b>${ref(o.id)}</b><small>${date(o.created)} · ${clock(o.created)}</small></td>
+      <td><b>VIP ${o.number}</b><small>${h(o.name)}${o.source === 'Staff' ? ' · Staff order' : ''}</small></td>
+      <td>${o.items.map((i) => `<div class="item-summary">${i.qty} × ${h(i.name)} <small>${h(i.unit)}</small></div>`).join('')}</td>
+      <td><b>${money(o.total)}</b></td><td>${badge(o.status)}</td>
+      <td>${btn('order', { Submitted: 'Review', Confirmed: 'Prepare', Preparing: 'Pack', Ready: 'Deliver' }[o.status] || 'Details', o.id, 'outline')}</td>
+    </tr>`,
         )
-        .join('') + btn('Import ' + rows.length + ' owners', 'commit')
-  } catch (err) {
-    box.textContent = failure(err)
+        .join('') || blanks(6, 'No orders match this view.')
+    }</tbody></table>`
+}
+function receiptLines(o) {
+  return `<div class="bill">${o.items.map((i) => `<div><div><b>${i.qty} × ${h(i.name)}</b><small>${h(i.unit)} · ${money(i.price)} each</small></div><b>${money(i.price * i.qty)}</b></div>`).join('')}
+  <div><b>Order total</b><b>${money(o.total)}</b></div>
+  <div>Balance before <b>${money(o.previous)}</b></div>
+  <div>Balance after <b>${money(o.previous - o.total)}</b></div>
+  ${['Cancelled', 'Declined'].includes(o.status) ? `<div>Credit returned <b>${money(o.total)}</b></div>` : ''}</div>`
+}
+function historyModal(id) {
+  const u = user(id)
+  const rows = data.orders.filter((o) => o.owner === id)
+  show(
+    'Tab history',
+    `<div class="spread"><div>${client(u)}</div><b>VIP ${u.number}</b></div>
+    ${progress(u)}
+    <div class="tools">${btn('manual', icon('plus', 17) + ' Place order', id, 'primary', isOpen() && u.available && u.service ? '' : 'disabled')}
+    ${btn('hold', u.service ? 'Pause table' : 'Resume table', id, 'outline')}</div>
+    ${
+      rows
+        .map(
+          (o) => `<article class="historycard">
+      <div class="spread"><b>${ref(o.id)} · ${money(o.total)}</b>${badge(o.status)}</div>
+      <small>${stamp(o.created)} · ${o.source}</small>
+      ${receiptLines(o)}
+      ${btn('order', 'View order ' + icon('next', 16), o.id)}
+    </article>`,
+        )
+        .join('') || '<p>No orders for this table yet.</p>'
+    }`,
+  )
+}
+function orderModal(id) {
+  const o = data.orders.find((o) => o.id === id)
+  const packing = o.status === 'Preparing'
+  const age = o.status === 'Ready' && o.items.some((i) => i.alcohol)
+  const next = steps[steps.indexOf(o.status) + 1]
+  const forward = {
+    Submitted: 'Confirm order',
+    Confirmed: 'Start preparing',
+    Preparing: 'Mark ready',
+    Ready: 'Mark delivered',
+  }[o.status]
+  show(
+    'Order ' + ref(o.id),
+    `<div class="spread"><div><h3>VIP ${o.number} · ${h(o.name)}</h3><small>${stamp(o.created)} · ${o.source}</small></div>${badge(o.status)}</div>
+    ${receiptLines(o)}
+    ${
+      active(o)
+        ? `
+    ${packing ? `<section class="packing"><h3>Packing list</h3>${o.items.map((i) => `<label class="check"><input data-pack="${i.product}" data-order="${id}" type="checkbox" ${i.packed_at ? 'checked' : ''}> ${i.qty} × ${h(i.name)} · ${h(i.unit)}</label>`).join('')}</section>` : ''}
+    ${age ? '<label class="check"><input type="checkbox" id="age"> I verified the recipient is 18 or older</label>' : ''}
+    ${!o.service ? '<p>Table service is paused. Resume it in Tabs → History.</p>' : ''}
+    <div class="workflow">${btn('advance', forward + ' ' + icon('arrow', 17), id, 'primary', `data-next="${next}" ${!o.service || age || (packing && o.items.some((i) => !i.packed_at)) ? 'disabled' : ''}`)}
+    ${btn('cancel', o.status === 'Submitted' ? 'Decline / cancel' : 'Cancel order', id, 'danger')}</div>`
+        : ''
+    }
+    <div class="timeline"><h3>Order history</h3>${o.timeline.map((t) => `<div>${icon('check', 17)}<span>${h(t.status)}${t.reason ? ' · ' + h(t.reason) : ''}<small>${stamp(t.time)} · ${h(t.actor)}</small></span></div>`).join('')}</div>
+    ${btn('history', 'All orders for VIP ' + o.number + ' ' + icon('next', 16), o.owner)}`,
+  )
+}
+function cancelModal(id) {
+  const o = data.orders.find((o) => o.id === id)
+  show(
+    'Return ' + money(o.total) + ' to VIP ' + o.number + '?',
+    `<p>Closing ${ref(id)} restores the tab balance and releases the reserved stock.</p>
+    ${select('decision', 'Action', [
+      ['Cancelled', 'Cancel order'],
+      ['Declined', 'Decline service'],
+    ])}
+    <label>Reason<input id="reason" required maxlength="200" placeholder="Visible on the guest receipt"></label>
+    <div class="tools">${btn('order', 'Back', id, 'outline')}${btn('return', 'Confirm credit', id, 'primary')}</div>`,
+  )
+}
+
+// INVENTORY
+function inventory() {
+  return (
+    heading(
+      btn('export', icon('download', 17) + ' Export CSV', '', 'outline') +
+        btn('stock', icon('plus', 17) + ' Add stock', '', 'primary'),
+    ) +
+    `<div class="panel inventory">
+    ${toolbar(
+      searchField('Product, brand or type') +
+        select('category', 'Category', [['', 'All categories'], ...categories()]) +
+        select('level', 'Availability', [
+          ['', 'All stock'],
+          ['alerts', 'Stock alerts'],
+          ...stockLabels.map((s, i) => [i, s]),
+        ]),
+    )}
+    <div id="listing"></div></div>`
+  )
+}
+function inventoryList() {
+  stockRows = data.stock.filter(
+    (p) =>
+      (!filters.category || filters.category === p.category) &&
+      (!filters.level || (filters.level === 'alerts' ? level(p) > 0 : +filters.level === level(p))) &&
+      match(filters.search, [name(p), p.keywords, p.category, p.unit].join(' ')),
+  )
+  return `${stats([
+    ['Products', stockRows.length],
+    ['On hand', sum(stockRows, 'stock')],
+    ['Reserved', sum(stockRows, 'reserved')],
+    ['Available', sum(stockRows, 'left')],
+    ['Sold out', stockRows.filter((p) => !p.left).length],
+  ])}
+    <p class="explain">Available = on hand − reserved. A six-pack counts as one unit. Low stock means 1–5 units left.</p>
+    <table class="stockgrid"><thead><tr><th>Product</th><th>Unit</th><th>On hand</th><th>Reserved</th><th>Available</th><th>Status</th><th>Actions</th></tr></thead>
+    <tbody>${
+      stockRows
+        .map(
+          (
+            p,
+          ) => `<tr><td><div class="client">${art(p)}<div><b>${h(name(p))}</b><small>${h(p.category)} · ${money(p.price)}</small></div></div></td>
+      <td>${h(p.unit)}</td><td>${p.stock}</td><td>${p.reserved}</td>
+      <td><b>${p.left}</b></td><td>${badge(stockLabels[level(p)])}</td><td>${btn('stock', icon('plus', 16) + ' Adjust', p.id, 'outline')}</td></tr>`,
+        )
+        .join('') || blanks(7, 'No matching products.')
+    }</tbody></table>`
+}
+function stockModal(id, picker = false) {
+  const p = product(id) || stockRows[0] || data.stock[0]
+  const movements = data.audit.filter((a) => a.id === p.id)
+  show(
+    'Adjust inventory',
+    `${
+      picker
+        ? select(
+            'stockProduct',
+            'Product',
+            [...data.stock]
+              .sort((a, b) => name(a).localeCompare(name(b)))
+              .map((v) => [v.id, name(v) + ' · ' + v.unit]),
+            p.id,
+          )
+        : ''
+    }
+    <div class="client">${art(p)}<div><h3>${h(name(p))}</h3><small>${h(p.unit)} · ${p.stock} on hand · ${p.reserved} reserved</small></div></div>
+    ${select(
+      'method',
+      'Adjustment',
+      [
+        ['add', 'Add stock received'],
+        ['set', 'Set on-hand count'],
+      ],
+      'add',
+    )}
+    <label>Quantity (${h(p.unit)})<input id="qty" type="number" min="1" max="100000" required step="1" value="1" inputmode="numeric"></label>
+    <div class="stockcalc" aria-live="polite"></div>
+    ${btn('saveStock', 'Save adjustment', p.id, 'primary')}
+    ${movements.length ? `<div class="timeline"><h3>Stock adjustments</h3>${movements.map((a) => `<div><span>${a.before} → ${a.after} on hand · ${h(a.reason)}<small>${stamp(a.time)}</small></span></div>`).join('')}</div>` : ''}`,
+  )
+  const calculate = () => {
+    const add = $('#method').value === 'add'
+    const value = $('#qty').valueAsNumber
+    const after = add ? p.stock + value : value
+    $('#qty').min = add ? 1 : p.reserved
+    const valid = $('#qty').validity.valid && after !== p.stock && after <= 100000
+    $('.stockcalc').textContent = valid
+      ? after + ' on hand − ' + p.reserved + ' reserved = ' + (after - p.reserved) + ' available'
+      : 'Enter a new whole count that covers all reservations.'
+    $('[data-act="saveStock"]').disabled = !valid
+  }
+  $('#qty').oninput = calculate
+  $('#method').onchange = () => {
+    $('#qty').value = $('#method').value === 'add' ? 1 : p.stock
+    calculate()
+  }
+  if (picker) $('#stockProduct').onchange = (e) => stockModal(+e.target.value, true)
+  calculate()
+}
+function exportStock() {
+  const csv = [
+    ['Product', 'Category', 'Unit', 'Price (ZAR)', 'On hand', 'Reserved', 'Available'],
+    ...stockRows.map((p) => [name(p), p.category, p.unit, p.price / 100, p.stock, p.reserved, p.left]),
+  ]
+    .map((row) => row.map((v) => '"' + String(v).replaceAll('"', '""') + '"').join(','))
+    .join('\r\n')
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }))
+  a.download = 'Makarapa-Day-Inventory.csv'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+}
+
+// STAFF ORDER ENTRY. The staff draft never changes the guest basket.
+function manual(id) {
+  const pick = !id
+  draft = {
+    id: id || 1,
+    pick,
+    lines: [],
+    search: '',
+    category: '',
+    key: Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'),
+  }
+  editDraft()
+}
+function editDraft() {
+  const u = user(draft.id)
+  const blocked = !isOpen() || !u.service || !u.available
+  show(
+    'Place order',
+    `${draft.pick ? select('client', 'Client & table', tableChoices(), u.id) : ''}
+    <div class="spread"><div><h3>${h(u.name)}</h3><small>VIP ${u.number} · ${u.packageName}</small></div>
+    <div class="balance"><b>${money(u.available)}</b><small>Available</small></div></div>
+    ${
+      blocked
+        ? `<p>${!u.available ? 'No balance left on this tab.' : 'Ordering is paused or closed.'}</p>`
+        : `
+      <div class="picker">${search('find-drink', 'Search menu', 'Drink', draft.search)}
+      ${select('group', 'Category', [['', 'All'], ...categories()], draft.category)}</div>
+      <div id="choices"></div><div id="subtotal"></div>`
+    }`,
+    'wide-modal',
+  )
+  if (draft.pick)
+    $('#client').onchange = (e) => {
+      draft.id = +e.target.value
+      draft.lines = []
+      editDraft()
+    }
+  if (blocked) return
+  $('#find-drink').oninput = (e) => {
+    draft.search = e.target.value
+    choices()
+    $('#choices').scrollTop = 0
+  }
+  $('#group').onchange = (e) => {
+    draft.category = e.target.value
+    choices()
+    $('#choices').scrollTop = 0
+  }
+  choices()
+}
+const totalDraft = () => draft.lines.reduce((n, l) => n + l.price * l.qty, 0)
+function choices() {
+  const left = user(draft.id).available - totalDraft()
+  const list = data.stock
+    .filter(
+      (p) =>
+        (!draft.category || p.category === draft.category) &&
+        match(draft.search, [name(p), p.keywords, p.category, p.unit].join(' ')),
+    )
+    .sort((a, b) => b.featured - a.featured || a.id - b.id)
+  const y = $('#choices').scrollTop
+  $('#choices').innerHTML =
+    list
+      .map((p) => {
+        const qty = draft.lines.find((l) => l.product === p.id)?.qty || 0
+        const limit = !p.left
+          ? 'Sold out'
+          : qty >= p.left
+            ? 'Stock limit'
+            : p.price > left
+              ? 'Short by ' + money(p.price - left)
+              : ''
+        return `<div class="drink">${art(p)}<div><b>${h(name(p))}</b><small>${h(p.unit)} · ${money(p.price)}${limit ? ' · ' + limit : ''}</small></div>
+      <div class="qty">${qty ? btn('sub', icon('minus', 15), p.id, 'outline', `aria-label="Remove ${h(name(p))}"`) + '<b>' + qty + '</b>' : ''}
+      ${btn('add', icon('plus', 16) + (qty ? '' : ' Add'), p.id, 'outline', `aria-label="Add ${h(name(p))}" ${limit ? 'disabled' : ''}`)}</div></div>`
+      })
+      .join('') || '<p class="empty">No matching products.</p>'
+  $('#choices').scrollTop = y
+  $('#subtotal').innerHTML =
+    `<div class="spread"><div><b>${sum(draft.lines, 'qty')} items · ${money(totalDraft())}</b><small>${money(left)} left after order</small></div>
+    ${btn('review', 'Review order ' + icon('arrow', 16), '', 'primary', draft.lines.length ? '' : 'disabled')}</div>`
+}
+function reviewDraft() {
+  const u = user(draft.id)
+  show(
+    'Review order',
+    `<h3>${h(u.name)} · VIP ${u.number}</h3>
+    ${receiptLines({ items: draft.lines.map((i) => ({ ...i, name: name(product(i.product)), unit: product(i.product).unit })), previous: u.available, total: totalDraft() })}
+    <div class="tools">${btn('edit', 'Edit order', '', 'outline')}${btn('place', 'Confirm order · ' + money(totalDraft()), '', 'primary')}</div>`,
+  )
+}
+function service() {
+  const { event } = data
+  show(
+    'Ordering settings',
+    `${select(
+      'phase',
+      'Ordering window',
+      [
+        ['preorders', 'Pre-orders'],
+        ['service', 'Event day'],
+      ],
+      event.phase,
+    )}
+    ${select(
+      'availability',
+      'Status',
+      [
+        ['open', 'Open'],
+        ['paused', 'Paused'],
+        ['closed', 'Closed'],
+      ],
+      event[event.phase],
+    )}
+    <p>Pausing or closing blocks new orders. The team can still process existing orders and guests can view their receipts.</p>
+    ${btn('setService', 'Save settings', '', 'primary')}`,
+  )
+  $('#phase').onchange = (e) => {
+    $('#availability').value = event[e.target.value]
   }
 }
-function secrets(result) {
-  const box = $('#issued')
-  box.hidden = false
-  box.innerHTML =
-    '<b>Shown once · deliver privately</b>' +
-    (result.account
-      ? `<p>${h(result.account.name)} · Password <code>${h(result.account.password)}</code></p><p>Authenticator setup key <code>${h(result.account.totp)}</code></p>`
-      : result.issued
-          .map(
-            (c) => '<p>VIP ' + h(c.number) + ' · ' + h(c.name) + ' · <code>' + h(c.code) + '</code></p>',
-          )
-          .join('')) +
-    btn('Dismiss', 'dismiss')
-  box.scrollIntoView({ block: 'center' })
+function show(title, html, cls = '') {
+  modal.className = cls
+  modal.innerHTML = `<div class="modal-head"><h2 id="dialogtitle">${h(title)}</h2>${btn('close', icon('close'), '', 'close', 'aria-label="Close"')}</div>
+    <div class="modal-content">${html}<div role="alert"></div></div>`
+  if (!modal.open) modal.showModal()
+  modal.scrollTop = 0
 }
-async function load() {
-  const next = await api('dashboard', { page: section })
-  data = next
-  render()
-}
-async function save(fields) {
-  if (currentRequest) throw Object.assign(Error('Please wait for the previous update.'), { status: 409 })
-  currentRequest = true
+async function manage(payload, fn) {
+  if (busy) return
+  busy = true
   try {
-    const result = await api('manage', fields)
-    const issued = result.account || (result.issued && !fields.revoke)
-    try {
-      await load()
-    } catch {
-      notify('Saved. Refresh to see the update.')
-    }
-    if (issued) secrets(result)
-    else notify('Saved')
+    const result = await api('manage', payload)
+    data = await api('dashboard')
+    render()
+    fn(result)
+  } catch (e) {
+    if (modal.open) {
+      const alert = $('[role="alert"]', modal)
+      alert.textContent = failure(e)
+      alert.scrollIntoView({ block: 'nearest' })
+    } else notify(failure(e))
   } finally {
-    currentRequest = false
+    busy = false
+  }
+}
+function done(message) {
+  modal.close()
+  notify(message)
+}
+function act(b) {
+  const id = +b.dataset.id
+  const action = b.dataset.act
+  if (busy) return
+  switch (action) {
+    case 'clear':
+      Object.assign(filters, { search: '', category: '', level: '', pkg: '', table: '', status: 'Open' })
+      if (params.has('level')) history.replaceState(null, '', url(page + '/'))
+      return render()
+    case 'status':
+      filters.status = b.dataset.id
+      return render()
+    case 'manual':
+      return manual(id)
+    case 'history':
+      return historyModal(id)
+    case 'service':
+      return service()
+    case 'setService':
+      return manage(
+        { action: 'event', phase: $('#phase').value, status: $('#availability').value },
+        () => done('Ordering settings updated.'),
+      )
+    case 'hold':
+      return manage({ action: 'service', id, service: !user(id).service, adult: user(id).adult }, () =>
+        historyModal(id),
+      )
+    case 'order':
+      return orderModal(id)
+    case 'cancel':
+      return cancelModal(id)
+    case 'return':
+      if (!$('#reason').value.trim()) {
+        $('#reason').value = ''
+        return $('#reason').reportValidity()
+      }
+      return manage(
+        { action: 'progress', id, status: $('#decision').value, reason: $('#reason').value.trim() },
+        () => done(ref(id) + ' credited. Stock released.'),
+      )
+    case 'advance':
+      return manage(
+        { action: 'progress', id, status: b.dataset.next, ageChecked: !!$('#age')?.checked },
+        () => {
+          if (b.dataset.next === 'Delivered') done(ref(id) + ' delivered.')
+          else orderModal(id)
+        },
+      )
+    case 'stock':
+      return stockModal(id, !id)
+    case 'saveStock': {
+      const p = product(id),
+        add = $('#method').value === 'add'
+      const stock = (add ? p.stock : 0) + $('#qty').valueAsNumber
+      return manage(
+        { action: 'stock', id, stock, previous: p.stock, reason: add ? 'Received' : 'Recount' },
+        () => done(name(p) + ' · ' + product(id).left + ' available'),
+      )
+    }
+    case 'export':
+      return exportStock()
+    case 'add':
+    case 'sub': {
+      const prior = draft.lines.find((i) => i.product === id)
+      if (prior) prior.qty += action === 'add' ? 1 : -1
+      else draft.lines.push({ product: id, qty: 1, price: product(id).price })
+      draft.lines = draft.lines.filter((i) => i.qty)
+      choices()
+      $('#choices [data-act="' + action + '"][data-id="' + id + '"]')?.focus({ preventScroll: true })
+      return
+    }
+    case 'review':
+      return reviewDraft()
+    case 'edit':
+      return editDraft()
+    case 'place': {
+      const uid = draft.id
+      return manage(
+        {
+          action: 'manual',
+          id: uid,
+          available: user(uid).available,
+          key: draft.key,
+          lines: draft.lines,
+        },
+        (o) => {
+          show(
+            'Order placed',
+            `<h3>${ref(o.id)} · VIP ${user(uid).number}</h3>
+          <p>${h(user(uid).name)} has ${money(user(uid).available)} left. The order is in the queue.</p>
+          <div class="tools">${btn('close', 'Done', '', 'outline')}${link('orders/', 'Go to orders ' + icon('arrow', 17), 'primary')}</div>`,
+          )
+        },
+      )
+    }
+    case 'close':
+      return modal.close()
+  }
+}
+async function refresh() {
+  if (modal.open || busy || document.hidden) return
+  try {
+    const next = await api('dashboard')
+    if (modal.open || busy) return
+    if (JSON.stringify(next) === JSON.stringify(data)) {
+      if (section === 'overview' && !document.activeElement?.classList.contains('point')) bindChart()
+      return
+    }
+    data = next
+    const field = document.activeElement
+    render()
+    if (field?.id) {
+      const target = document.getElementById(field.id)
+      target?.focus({ preventScroll: true })
+      if (field.type === 'search') target?.setSelectionRange(field.selectionStart, field.selectionEnd)
+    }
+  } catch (e) {
+    notify(failure(e))
   }
 }
 export async function init() {
-  if (!me.sections.includes(section)) {
-    location.replace(url('admin/' + me.sections[0] + '/'))
-    return
-  }
-  await load()
-  const target = Number(new URLSearchParams(location.search).get('id'))
-  if (target) $('#order' + target)?.scrollIntoView()
-  app.addEventListener('submit', async (e) => {
-    e.preventDefault()
-    const f = e.target,
-      fields = { action: f.dataset.action, id: Number(f.dataset.id) }
-    for (const el of f.elements) {
-      if (!el.name) continue
-      let value = el.value.trim()
-      if (el.type === 'checkbox') value = el.checked
-      else if (el.hasAttribute('data-money')) value = Math.round(Number(value) * 100)
-      else if (['stock', 'previous', 'package'].includes(el.name)) value = Number(value)
-      fields[el.name] = value
-    }
-    try {
-      await save(fields)
-    } catch (e) {
-      $('[role=alert]', f).textContent = failure(e)
+  data = await api('dashboard')
+  frame()
+  render()
+  app.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act]')
+    if (b && !b.disabled) act(b)
+  })
+  app.addEventListener('input', (e) => {
+    if (e.target.id === 'lookup') {
+      filters.search = e.target.value
+      list()
     }
   })
-  app.addEventListener('change', async (e) => {
-    const c = e.target
-    if (!c.dataset.order) return
-    c.disabled = true
-    try {
-      await save({
-        action: 'progress',
-        status: 'pack',
-        id: +c.dataset.order,
-        product: +c.dataset.product,
-        packed: c.checked,
-      })
-    } catch (e) {
-      c.disabled = false
-      c.checked = !c.checked
-      notify(failure(e))
+  app.addEventListener('change', (e) => {
+    const el = e.target
+    if (el.closest('#desk') && el.id in filters) {
+      filters[el.id] = el.value
+      list()
     }
-  })
-  app.addEventListener('click', async (e) => {
-    const b = e.target.closest('[data-click]')
-    if (!b) return
-    const { click: k, id } = b.dataset
-    try {
-      if (k === 'logout') await logout()
-      else if (k === 'refresh') await load()
-      else if (k === 'dismiss') {
-        $('#issued').innerHTML = ''
-        $('#issued').hidden = true
-      } else if (k === 'select') {
-        const boxes = $$('.holder:not([hidden]) [data-owner]'),
-          on = boxes.some((x) => !x.checked)
-        boxes.forEach((x) => (x.checked = on))
-      } else if (k === 'commit') await save({ action: 'import', commit: true, csv: savedCsv })
-      else if (['bulk', 'issue', 'revoke'].includes(k)) {
-        const ids = id
-          ? [+id]
-          : $$('.holder:not([hidden]) [data-owner]:checked').map((x) => +x.dataset.owner)
-        if (!ids.length) return notify('Select at least one owner.')
-        const box = $('#issued')
-        box.hidden = false
-        box.innerHTML =
-          '<b>' +
-          (k === 'revoke' ? 'Revoke access for ' : 'Replace private codes for ') +
-          ids.length +
-          ' owner(s)?</b><p>Existing sessions will end immediately.</p>' +
-          btn('Confirm', 'confirmed') +
-          btn('Keep current access', 'dismiss')
-        box.scrollIntoView({ block: 'center' })
-        $('[data-click=confirmed]').onclick = () =>
-          save({ action: 'codes', ids, revoke: k === 'revoke' }).catch((e) => notify(failure(e)))
-      } else if (k === 'print') window.print()
-      else if (k !== 'confirmed') exportData(k)
-    } catch (e) {
-      notify(failure(e))
+    if (el.id === 'period') {
+      view.period = +el.value
+      bindChart()
     }
-  })
-  if (['overview', 'orders', 'preparation'].includes(section))
-    setInterval(async () => {
-      if (
-        document.hidden ||
-        currentRequest ||
-        $('details[open]') ||
-        $('input:focus,select:focus,input[name=ageChecked]:checked')
+    if (el.id === 'age')
+      $('[data-act="advance"]').disabled =
+        !el.checked || !data.orders.find((o) => o.id === +$('[data-act="advance"]').dataset.id).service
+    if (el.dataset.pack) {
+      const id = +el.dataset.order
+      for (const box of $$('[data-pack]')) box.disabled = true
+      manage(
+        { action: 'progress', id, status: 'pack', product: +el.dataset.pack, packed: el.checked },
+        () => {
+          for (const box of $$('[data-pack]')) box.disabled = false
+          $('[data-act="advance"]').disabled =
+            !$$('[data-pack]').every((x) => x.checked) || !data.orders.find((o) => o.id === id).service
+        },
       )
-        return
-      try {
-        const next = await api('dashboard', { page: section })
-        if (
-          !currentRequest &&
-          JSON.stringify(next) !== JSON.stringify(data) &&
-          !$('details[open],input:focus,select:focus,input[name=ageChecked]:checked')
-        ) {
-          data = next
-          render()
-        }
-      } catch {}
-    }, 10000)
+    }
+  })
+  addEventListener('vip-update', refresh)
+  addEventListener('focus', refresh)
+  document.addEventListener('visibilitychange', refresh)
+  setInterval(refresh, 15000)
 }

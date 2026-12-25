@@ -1,8 +1,3 @@
-// Public GitHub Pages settings. Never place secrets here.
-// 'preview' = fictional walkthrough, 'closed' = event info only, 'n8n' = HTTPS webhook.
-export const mode = 'preview'
-export const webhookUrl = ''
-
 export const publicEvent = {
   anniversary: '8th Anniversary',
   theme: 'Colour Ya Manyora',
@@ -12,3 +7,6 @@ export const publicEvent = {
   support: '+27 76 082 1644',
   whatsapp: false,
 }
+
+// The application is a demonstration with no external API.
+export const mode = 'demo'

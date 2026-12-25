@@ -1,4 +1,0 @@
-Place licensed, web-optimised product images here. Use filenames containing
-letters, numbers, underscores or hyphens with .webp, .jpg or .png extensions.
-Set the filename under Staff → Menu. Rebuild the public frontend when adding
-images. The demo catalogue defaults to generic category illustrations.

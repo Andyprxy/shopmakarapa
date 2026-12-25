@@ -1,6 +1,5 @@
 import {
   app,
-  demo,
   storage,
   $,
   $$,
@@ -8,7 +7,6 @@ import {
   h,
   link,
   api,
-  session,
   icon,
   money,
   page,
@@ -20,10 +18,7 @@ import {
   norm,
   notify,
   failure,
-  go,
   logout,
-  support,
-  otpField,
 } from './ui.js'
 import { art } from './art.js'
 let data,
@@ -35,7 +30,7 @@ let data,
   count,
   projected,
   open,
-  editing = false,
+  editing = 0,
   polling = false
 const param = new URLSearchParams(location.search),
   id = Number(param.get('id'))
@@ -48,6 +43,8 @@ const tabs = [
   ['history', 'history', 'History'],
 ]
 const filters = JSON.parse(storage.getItem('md-menu') || '{}')
+if (param.has('free'))
+  Object.assign(filters, { search: '', free: true, within: false, category: '', y: 0 })
 if (param.has('water'))
   Object.assign(filters, { search: '', free: false, within: false, category: 'Water', y: 0 })
 function update(state) {
@@ -79,7 +76,8 @@ function tracker(compact = false) {
           : ''
   const bar = `<div class="bar" aria-hidden="true"><i style="width:${percent(spent)}%"></i><i style="width:${Math.min(100 - percent(spent), percent(total))}%"></i></div>`
   return `<section class="tracker ${compact ? 'compact' : 'card'}" aria-label="Tab balance" aria-live="polite">
- <div class="spread amount"><div><strong>${money(available)}</strong> available</div>${compact ? link('basket/', icon('basket', 18) + ' ' + money(total)) : `<span class="tag">${event.phase === 'service' ? 'Event day' : 'Pre-orders'}</span>`}</div>
+ ${compact ? '' : '<div class="metal-title">' + icon('tab', 19) + ' MY TAB</div>'}
+ <div class="spread amount"><div><strong>${money(available)}</strong> <span>available</span></div>${compact ? link('basket/', icon('basket', 18) + ' ' + money(total)) : `<span class="tag">${event.phase === 'service' ? 'Event day' : 'Pre-orders'}</span>`}</div>
  ${bar}<div class="legend">
  <div><i></i>${compact ? 'Ordered' : 'Already ordered'} <b>${money(spent)}${compact ? '' : ' <small>of ' + money(allocation) + '</small>'}</b></div>
  <div><i></i>${compact ? 'Basket' : 'In basket'} <b>${money(total)}</b></div>
@@ -91,22 +89,41 @@ function tracker(compact = false) {
 }
 const badge = (status) =>
   `<span class="tag ${status === 'Delivered' ? 'green' : ''}">${h(status)}</span>`
-function orderRow(o, latest = false) {
+function orderRow(o) {
+  const reversed = ['Cancelled', 'Declined'].includes(o.status)
   return link(
     'receipt/?id=' + o.id,
     `<div class="stack tight">
- <div class="spread"><b>${latest ? 'Latest order' : ref(o.id)} <small>· ${clock(o.created)}</small></b>${badge(o.status)}</div>
- <p class="summary">${h(o.items.map((i) => i.qty + ' × ' + i.name).join(', '))}</p>
- <div class="spread"><strong>${money(o.total)}</strong><span class="line">View receipt ${icon('next', 16)}</span></div></div>`,
+       <div class="spread"><b>${ref(o.id)} <span class="order-total">· ${money(o.total)}</span></b>${badge(o.status)}</div>
+       <small>${stamp(o.created)} · ${o.source === 'Staff' ? 'VIP desk' : 'Guest'}</small>
+       <div class="purchased">${o.items
+         .map(
+           (i) => `<div class="spread purchase">
+         ${art(products.get(i.product))}
+         <div><b>${i.qty} × ${h(i.name)}</b><small>${h(i.unit)} · ${money(i.price)} each</small></div>
+         <b>${money(i.price * i.qty)}</b></div>`,
+         )
+         .join('')}</div>
+       <div class="spread after"><div>${reversed ? 'Credited ' + money(o.total) : 'Balance after'}${reversed ? '' : '<strong> ' + money(o.previous - o.total) + '</strong>'}</div><span class="line">View receipt ${icon('next', 16)}</span></div>
+       ${reversed ? '<small>' + h(o.timeline.at(-1).reason) + '</small>' : ''}
+     </div>`,
     'card order-row',
   )
 }
 function home() {
-  return `<div class="welcome"><div class="eyebrow">VIP ${h(user.number)} · ${h(user.package)}</div><h1>${h(user.name)}</h1></div>
- ${tracker()}
- ${link('menu/', 'Browse drinks ' + icon('arrow'), 'btn')}
- ${data.orders.length ? orderRow(data.orders[0], true) : '<div class="card"><h3>No orders yet</h3><p>Your receipts will appear here.</p></div>'}
- <div class="spread">${link('menu/?water=1', icon('water') + ' Water')}${link('account/', icon('help') + ' Get help')}</div>`
+  return `<section class="home-intro stack">
+    <div class="welcome"><div class="eyebrow">${icon('crown', 18)} VIP ${h(user.number)} · ${h(user.package)}</div>
+    <h1>${h(user.name)}</h1></div>
+    ${tracker()}
+    ${link('menu/', icon('menu', 22) + ' Browse drinks ' + icon('arrow'), 'btn explore')}
+    <div class="shortcuts">${link('menu/?water=1', icon('water') + ' Water')}
+      ${link('menu/?free=1', icon('menu') + ' Alcohol-free')}
+      ${link('account/', icon('help') + ' Help')}</div>
+    </section>
+    <section class="orders-home stack">
+    <div class="spread"><h2>Order history</h2>${link('history/?activity=1', 'Balance activity ' + icon('next', 16))}</div>
+    ${data.orders.map(orderRow).join('') || '<div class="card"><h3>No orders yet</h3><p>Your itemised orders will appear here.</p></div>'}
+    </section>`
 }
 function reason(p, qty) {
   if (!p.active || p.left === 0) return 'Sold out'
@@ -126,7 +143,8 @@ function controls(p) {
 }
 function tile(p) {
   return `<article class="tile"><a href="${url('product/?id=' + p.id)}" data-item="${p.id}">
- ${art(p)}<div class="info"><h3>${h(name(p))}</h3><small>${h(p.unit)}</small></div>
+ <div class="portrait tone-${p.style}">${art(p)}<span>${h(p.category)}</span>${p.unit.startsWith('6 ×') ? '<em>6 PACK</em>' : ''}</div>
+ <div class="info"><h3>${h(p.brand)}</h3><small>${h(p.variant)}${p.variant ? ' · ' : ''}${h(p.unit)}</small></div>
  <strong>${money(p.price)}</strong></a>${controls(p)}</article>`
 }
 function browse() {
@@ -144,7 +162,8 @@ function browse() {
    .map(([k, label]) => `<button data-filter="${k}" class="chip">${label}</button>`)
    .join('')}</div>
  <div class="spread"><h3 id="results"></h3><button class="plain" id="reset">Reset</button></div>
- <section class="grid" id="tiles"></section>`
+ <section class="grid" id="tiles"></section>
+ <button id="find" class="quick-find" hidden>${icon('search', 17)} Search</button>`
 }
 function menuResults() {
   const query = norm(filters.search || '')
@@ -173,9 +192,15 @@ function menuResults() {
             : '') + tile(p),
       )
       .join('') || '<p class="card all">No matches. Reset the filters or try a different name.</p>'
+  for (const el of $$('[data-control]')) el.controlMarkup = controls(products.get(+el.dataset.control))
   storage.setItem('md-menu', JSON.stringify(filters))
 }
 function filterEvents() {
+  $('#find').hidden = scrollY < 500
+  $('#find').onclick = () => {
+    window.scrollTo(0, 0)
+    $('#search').focus({ preventScroll: true })
+  }
   $('#search').oninput = (e) => {
     filters.search = e.target.value
     menuResults()
@@ -188,7 +213,8 @@ function filterEvents() {
     button.onclick = () => {
       const k = button.dataset.filter
       if (k === 'all') {
-        filters.free = filters.within = false
+        $('#reset').click()
+        return
       } else filters[k] = !filters[k]
       menuResults()
     }
@@ -247,8 +273,8 @@ function basket(review = false) {
  }
  ${
    review
-     ? `<form id="confirm" class="stack"><div id="approval"></div><div role="alert"></div>
- <button class="btn" type="submit" ${blocked ? 'disabled' : ''}>${demo ? 'Confirm preview order' : session.challenge ? 'Get approval code' : 'Confirm order'} · ${money(total)}</button>
+     ? `<form id="confirm" class="stack"><div role="alert"></div>
+ <button class="btn" type="submit" ${blocked ? 'disabled' : ''}>Confirm order · ${money(total)}</button>
  </form>${link('basket/', icon('back') + ' Edit basket')}`
      : (blocked ? '' : link('review/', 'Review order · ' + money(total) + ' ' + icon('arrow'), 'btn')) +
        link('menu/', icon('back') + ' Back to menu')
@@ -279,31 +305,28 @@ function receipt() {
   const o = data.orders.find((o) => o.id === id)
   if (!o) return '<h2>Receipt unavailable</h2>' + link('history/', 'Back to history')
   const credit = data.ledger.find((e) => e.order_id === id && e.kind === 'Reversal')
-  return `${link('history/', icon('back') + ' History', 'plain start')}${demo ? '<p class="eyebrow">Preview receipt · No real order</p>' : ''}
+  return `<p class="eyebrow">Demo receipt · ${o.source === 'Staff' ? 'VIP desk' : 'Guest'}</p>
  <div class="spread"><h1>${ref(id)}</h1>${badge(o.status)}</div>
- <p>VIP ${h(o.number)} · ${stamp(o.created)}</p>
+ <p>${h(user.name)} · VIP ${h(o.number)}<br>${stamp(o.created)}</p>
  <section class="card stack">${lines(o.items)}
  ${row('Order total', o.total, 'emphasis')}${row('Balance before', o.previous)}${row('Balance after', o.previous - o.total)}
  ${credit ? `<div class="warning">${row('Credited', credit.amount)}<small>${stamp(credit.time)} · ${h(credit.reason)}</small></div>` : ''}
  </section>
  <section class="card stack"><h2>Order status</h2>
  ${o.timeline.map((t) => `<div class="spread"><b class="line">${icon('check', 18)} ${h(t.status)}</b><small>${stamp(t.time)}</small></div>`).join('')}</section>
+ ${link('vip/', icon('tab') + ' Back to My Tab', 'btn')}
  ${link('account/?order=' + id, icon('help') + ' Get help with this order', 'btn secondary')}`
 }
 function account() {
   const order = data.orders.find((o) => o.id === Number(param.get('order')))
   return `<h1>Help &amp; account</h1>
- <div class="card stack"><h2>${h(user.name)}</h2><p>VIP ${h(user.number)} · ${h(user.package)}</p>
- ${
-   demo
-     ? '<p>These are fictional orders. You can review them in the staff preview in this tab.</p>'
-     : `<p>${order ? 'Quote ' + ref(order.id) + ' when you call. ' : ''}Contact the organiser for order, access or service enquiries.</p>
- ${support(event, order ? ref(order.id) : '')}`
- }</div>
- <div class="card stack"><h3>${h(event.theme)}</h3><p>${date(event.date)} · ${h(event.venue)}, ${h(event.location)}</p>
- <p>Alcohol service is for adults aged 18 and over. Staff can request ID or decline service.</p>${link('menu/?water=1', icon('water') + ' Find water', 'btn secondary')}</div>
- <div class="card stack"><h3>Privacy</h3>${demo ? '<p>Only sample data is used here. Close this tab to clear the preview.</p>' : `<p>The organiser uses your details, orders and balance activity to verify access, fulfil orders and reconcile the event. Contact the organiser to request access or corrections. Sign out on shared devices.</p>`}</div>
- ${link('admin/', (demo ? 'Staff preview ' : 'Staff sign-in ') + icon('up'))}<button id="logout" class="btn secondary">${icon('exit')} ${demo ? 'Change sample table' : 'Sign out'}</button>`
+   <div class="card stack"><h2>${h(user.name)}</h2><p>VIP ${h(user.number)} · ${h(user.package)}</p>
+   ${order ? `<p>For help with ${ref(order.id)}, give the VIP desk your table and order number. This demo does not send messages.</p>${link('receipt/?id=' + order.id, 'View receipt ' + icon('next'))}` : ''}
+   <p>This demo uses fictional tables. Orders and stock are saved in this browser and shared with the admin portal.</p>
+   ${link('admin/', 'Admin portal ' + icon('up'), 'btn secondary')}
+   <button id="logout" class="btn">${icon('exit')} Change guest</button></div>
+   <div class="card stack"><h3>${h(event.theme)}</h3><p>${date(event.date)} · ${h(event.venue)}, ${h(event.location)}</p>
+   <p>Alcohol service is for adults aged 18 and over. Staff can request ID or decline service.</p>${link('menu/?water=1', icon('water') + ' Find water', 'btn secondary')}</div>`
 }
 function render() {
   const body = {
@@ -316,12 +339,9 @@ function render() {
     receipt,
     account,
   }[page]()
-  app.innerHTML = `<header class="mast"><div class="spread">${brand('vip/')}${link('account/', icon('user') + ' Help / Account', 'assist')}</div></header>
- <main class="wrap stack ${page === 'menu' ? 'wide' : ''}">${body}</main>${nav()}`
+  app.innerHTML = `<header class="mast"><div class="spread">${brand('vip/')}${link('account/', icon('user') + ' Account', 'assist')}</div></header>
+ <main class="wrap stack ${page === 'menu' ? 'wide' : page === 'vip' ? 'home' : ''}">${body}</main>${nav()}`
   if (page === 'menu') filterEvents()
-  if (!demo && session.capabilities?.ordering !== true) {
-    for (const b of $$('[data-change],[data-remove],#prices')) b.disabled = true
-  }
   if ($('#logout')) $('#logout').onclick = () => logout().catch((e) => notify(failure(e)))
   if ($('#confirm')) confirmForm()
 }
@@ -330,46 +350,48 @@ function redraw() {
     $('.sticky').innerHTML = tracker(true)
     $('.dock').outerHTML = nav()
     $('.jump').innerHTML = 'Basket (' + count + ') ' + icon('next')
-    menuResults()
+    if (filters.within) return menuResults()
+    for (const el of $$('[data-control]')) {
+      const p = products.get(+el.dataset.control)
+      const markup = controls(p)
+      if (el.controlMarkup === markup) continue
+      const template = document.createElement('template')
+      template.innerHTML = markup
+      const next = template.content.firstElementChild
+      next.controlMarkup = markup
+      el.replaceWith(next)
+    }
   } else render()
 }
-async function change(product, qty, refresh = false) {
-  if (editing) {
-    notify('Saving your basket. Please try again in a moment.')
-    return
-  }
-  const before = cart.find((i) => i.product === product)?.qty
-  const previous = data
-  const version = user.version
-  const price = products.get(product)?.price
-  editing = true
-  try {
-    if (!refresh) {
-      const basket = data.basket.filter((i) => i.product !== product)
-      if (qty)
-        basket.push({ product, qty, price: cart.find((i) => i.product === product)?.price || price })
-      update({ basket: basket.sort((a, b) => a.product - b.product) })
+let writes = Promise.resolve()
+function change(product, amount, refresh = false, delta = false) {
+  editing++
+  writes = writes.then(async () => {
+    const before = cart.find((i) => i.product === product)?.qty || 0
+    const qty = delta ? Math.max(0, before + amount) : amount
+    const version = user.version
+    const price = products.get(product)?.price
+    try {
+      const result = await api('basket', { product, qty, version, price, refresh })
+      update(result)
       const focused = document.activeElement?.dataset.change
-      redraw()
+      if (refresh) await reload()
+      else redraw()
       if (focused)
         $(`[data-control="${product}"] [data-change="${focused}"]`)?.focus({ preventScroll: true })
+      if (!refresh && !qty && before)
+        notify('Removed ' + name(products.get(product)), () => change(product, before))
+    } catch (e) {
+      try {
+        await reload()
+      } catch {
+        redraw()
+      }
+      notify(failure(e))
+    } finally {
+      editing--
     }
-    const result = await api('basket', { product, qty, version, price, refresh })
-    update(result)
-    if (refresh) await reload()
-    if (!refresh && !qty && before)
-      notify('Removed ' + name(products.get(product)), () => change(product, before))
-  } catch (e) {
-    update(previous)
-    try {
-      await reload()
-    } catch {
-      redraw()
-    }
-    notify(failure(e))
-  } finally {
-    editing = false
-  }
+  })
 }
 async function reload() {
   update(await api('state'))
@@ -382,31 +404,18 @@ function confirmForm() {
   const request = {
     version: user.version,
     available: user.available,
-    key: crypto.randomUUID(),
+    key: Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'),
     lines: cart.map((i) => [i.product, i.qty, i.price, name(i.p), i.p.unit, i.p.free]),
   }
   let waiting = false
   form.onsubmit = async (e) => {
     e.preventDefault()
-    if (waiting) return
+    if (waiting || btn.disabled) return
     waiting = true
     btn.disabled = true
     alert.textContent = ''
     let spend = false
     try {
-      if (session.challenge && !request.challenge) {
-        const result = await api('approval', request)
-        request.challenge = result.challenge
-        $('#approval').innerHTML =
-          '<p>Enter the code sent to your verified contact for this order. Valid for five minutes.</p>' +
-          otpField +
-          '<button type="button" class="plain">Request a fresh code</button>'
-        $('#approval button').onclick = () => location.reload()
-        btn.textContent = 'Confirm order · ' + money(total)
-        $('#approval input').focus()
-        return
-      }
-      request.otp = $('#approval input')?.value
       spend = true
       storage.setItem('md-checking', request.key)
       btn.textContent = 'Checking your order…'
@@ -422,8 +431,7 @@ function confirmForm() {
         await reload()
         notify(e.message)
       } else alert.textContent = failure(e)
-      if (spend)
-        btn.textContent = (demo ? 'Confirm preview order · ' : 'Confirm order · ') + money(total)
+      if (spend) btn.textContent = 'Confirm order · ' + money(total)
     } finally {
       if (!storage.getItem('md-checking')) {
         waiting = false
@@ -439,7 +447,7 @@ function finish(order) {
 async function checkPending() {
   const key = storage.getItem('md-checking')
   app.innerHTML =
-    '<main class="wrap stack"><h1>Checking your order</h1><p>Waiting for the event team’s server to confirm the result. No further action is needed.</p></main>'
+    '<main class="wrap stack"><h1>Checking your order</h1><p>Checking the demo records in this browser. No further action is needed.</p></main>'
   try {
     const { id } = await api('lookup', { key })
     if (id) return finish(id)
@@ -457,7 +465,15 @@ export async function init() {
   }
   await reload()
   if (page === 'menu') {
-    if (param.has('water')) window.history.replaceState(null, '', url('menu/'))
+    if (param.has('water') || param.has('free')) window.history.replaceState(null, '', url('menu/'))
+    addEventListener(
+      'scroll',
+      () => {
+        const find = $('#find')
+        if (find) find.hidden = scrollY < 500
+      },
+      { passive: true },
+    )
     if (filters.y) window.scrollTo(0, filters.y)
     addEventListener('pagehide', () =>
       storage.setItem('md-menu', JSON.stringify({ ...filters, y: window.scrollY })),
@@ -467,7 +483,8 @@ export async function init() {
     const b = e.target.closest('button')
     if (editing && e.target.closest('a')) {
       e.preventDefault()
-      notify('Saving your basket. Please wait, then open the page again.')
+      const dest = e.target.closest('a').href
+      writes.then(() => location.assign(dest))
       return
     }
     if (!b) return
@@ -475,31 +492,36 @@ export async function init() {
     if (b.dataset.remove) return change(+b.dataset.remove, 0)
     if (b.dataset.change) {
       const product = +b.closest('[data-control]').dataset.control
-      const qty = (cart.find((i) => i.product === product)?.qty || 0) + Number(b.dataset.change)
-      change(product, qty)
+      change(product, Number(b.dataset.change), false, true)
     }
   })
-  if (['vip', 'history', 'receipt'].includes(page))
-    setInterval(async () => {
-      if (document.hidden || polling) return
-      polling = true
-      try {
-        const next = await api('state')
-        if (JSON.stringify(next) !== JSON.stringify(data)) {
-          const y = scrollY,
-            focus = document.activeElement?.getAttribute('href')
-          update(next)
-          render()
-          if (focus)
-            $$('a')
-              .find((a) => a.href === focus)
-              ?.focus({ preventScroll: true })
-          window.scrollTo(0, y)
-        }
-      } catch {
-        /* Keep the last confirmed view during a connection interruption. */
-      } finally {
-        polling = false
+  const refresh = async () => {
+    if (editing || storage.getItem('md-checking')) return
+    if (document.hidden || polling) return
+    polling = true
+    try {
+      const next = await api('state')
+      if (JSON.stringify(next) !== JSON.stringify(data)) {
+        if (editing || storage.getItem('md-checking')) return
+        const y = scrollY,
+          focus = document.activeElement?.getAttribute('href')
+        update(next)
+        if (page === 'menu') redraw()
+        else render()
+        if (focus)
+          $$('a')
+            .find((a) => a.href === focus)
+            ?.focus({ preventScroll: true })
+        window.scrollTo(0, y)
       }
-    }, 8000)
+    } catch {
+      /* Keep the last confirmed view during a connection interruption. */
+    } finally {
+      polling = false
+    }
+  }
+  addEventListener('vip-update', refresh)
+  addEventListener('focus', refresh)
+  document.addEventListener('visibilitychange', refresh)
+  setInterval(refresh, 15000)
 }

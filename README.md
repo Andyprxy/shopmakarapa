@@ -1,36 +1,52 @@
-# Makarapa Day VIP · GitHub Pages
+# Makarapa Day VIP
 
-This is a self-contained static site. The default preview works immediately on GitHub Pages. There is no npm install, application server, database or API key to set up.
+A static guest and staff demo for the 8th anniversary event. It includes 30 fictional VIP tables, 39 sample orders, 226 menu items and a shared stock count. Prices use South African rand. Receipts use Johannesburg time.
 
-## Put it on GitHub
+## Try the demo
 
-1. Extract Makarapa-Day-VIP-GitHub.zip. Create a repository on GitHub or use an empty one.
-2. Use **Add file → Upload files** and upload the extracted contents. Commit to **main**. The repository homepage should list **index.html**, **assets**, **admin**, **vip**, **menu** and the other page folders together. Do not upload the ZIP itself or place everything inside another directory.
-3. In **Settings → Pages → Build and deployment**, select **Deploy from a branch**, then **main** and **/ (root)**. Save.
-4. Open the site URL shown in Pages. A project site typically looks like `https://USERNAME.github.io/REPOSITORY/`. The staff page is at `admin/` under that same URL.
+Extract the ZIP. In the folder containing `index.html`, run the following with Python 3.
 
-If your upload tool hides dotfiles, the basic branch deployment still uses the HTML pages and assets. For an optional allowlisted deployment, include .github/workflows/pages.yml, select GitHub Actions as the Pages source and run **Publish VIP frontend** manually. This copies only the 21 page files and public assets. Choose one deployment method.
+```sh
+python3 -m http.server 3000 --bind 127.0.0.1
+```
 
-Keep only public files in this site repository. Anyone with site access can inspect the frontend, including the webhook address. Keep database records, real account data, credentials and private workflows elsewhere.
+Visit [Guest access](http://127.0.0.1:3000/) and [Admin](http://127.0.0.1:3000/admin/) in two tabs of the same browser. No install, API key or staff password is required. A direct-file fallback is included for browsers that support local scripts and storage. Use the command above if local file access is restricted.
 
-## Try both sides in one browser tab
+1. Choose **Thabo Mokoena · VIP 001** and enter any made-up, non-blank code. Codes are discarded. My Tab shows R29,000 available from a R49,000 allowance.
+2. Choose **Browse drinks**. Add one Don Julio Reposado and one Martell Blue Swift. The basket is R4,500. The projected balance is R24,500.
+3. Open **Basket → Review order**. Confirm once and return to **My Tab**. Open any order for an itemised receipt and timeline. The History page also shows balance activity.
+4. In **Admin → Orders**, review the new order, confirm, start preparing, check the items, mark ready and verify age for alcohol before delivery. Alternatively, cancel before delivery and enter the reason to restore the tab and release the stock.
+5. In **Tabs**, search for a name, VIP table or order reference. **History** shows that table’s receipts and the option to pause service. **Place order** opens a staff basket that leaves the guest’s draft intact. Staff orders appear on My Tab with the source **VIP desk**.
+6. In **Inventory**, search for Olmeca Gold and add stock. Check the menu for the change from sold out to available. The CSV reflects the current filters. A six-pack counts as one unit.
+7. **Overview** shows tab totals, cumulative spending over 24 hours or seven days, progress rings, open orders and stock alerts. The ordering control switches between pre-orders and event day. Each has its own open, paused or closed setting. Existing orders and history remain accessible.
 
-1. Leave **VIP 001 · Thabo Mokoena** selected and choose **Open my table**. Its fictional balance is R29,000.
-2. Add one Don Julio Reposado and one Martell Blue Swift. The basket is R4,500. The projected balance is R24,500.
-3. Review and confirm the preview order. Record the receipt number.
-4. Use **Help / Account → Staff preview → Open staff preview → Orders**. Mark the order Confirmed and then Preparing. Choose Guest preview to check the receipt in History.
-5. Cancel the open order with a reason to restore the sample balance, or use Preparation to pack and deliver it. Use **Help / Account → Change sample table** to return to the selector. **Reset preview** restores the original examples.
+Use **Account → Change guest** to switch guests. VIP 002 starts fully used. VIP 030 starts unused. To start over, open **Need help? → Reset demo data** from the sign-in page. This clears the demo changes in this browser for this site.
 
-Preview data is fictional and belongs to the current browser tab. It survives reloads, and no order or account information is sent anywhere. Other tabs and devices do not share updates. The 30 tables, 18 seeded orders and 149 sample products are illustrative. Owner registration, CSV imports, private code issuance, real verification and staff provisioning require the backend. Never enter real information in preview.
+## GitHub Pages
 
-## Connecting n8n later
+1. Upload the extracted contents to the repository root. Make sure `index.html`, `assets/`, `vip/` and `admin/` sit at the top level.
+2. Go to **Settings → Pages → Build and deployment → Deploy from a branch**. Select **main** and **/(root)**, then save.
+3. Open the resulting Pages link. The **Admin portal** link opens the desk. If your site uses `/REPOSITORY/`, its admin route is `/REPOSITORY/admin/`.
 
-Edit **assets/js/config.js** in the repository. Leave mode set to **preview** to rehearse. Set it to **closed** for an event-only public page with contact details and no sign-in. When the backend is ready, set it to **n8n** and fill in **webhookUrl**. See [N8N.md](N8N.md) for the request format, required security controls and a staged rollout.
+For a deployment containing only the pages and assets, select GitHub Actions as the Pages source instead and manually run **Publish VIP frontend** from the Actions tab. This alternative requires the included `.github/workflows/pages.yml`.
 
-The connected version never falls back to fictional orders. All live capabilities start disabled. The earlier Node / SQLite project is a separate reference implementation and is not needed to host this site.
+## Demo boundaries
 
-## Release checks
+- The app saves data in IndexedDB, scoped to one browser profile, site origin and project path. Multiple tabs share orders and stock. Another device, a private window or another hostname gets a separate demo.
+- There is no identity verification, staff access control, external messaging, payment processing or live order service. Use fictional data only. A live event would need authenticated staff and owners, server-side authorisation and a shared transactional database.
+- Allocation and package price are separate. Submitting an order debits the tab and reserves stock. Delivery reduces on-hand and reserved quantities together. Cancellations return the full amount once. Staff can add stock or correct the on-hand count down to the reserved amount.
+- The white drawings are original approximations. Variants that use similar packaging share silhouettes. Sizes, pack counts, availability, event details and prices are demonstration data to check with the organiser before live use.
 
-The static files were served locally at the root and under a simulated GitHub project prefix. Chromium checks covered guest and staff flows, all 21 page reloads, the R4,500 sample order and credit, reset, closed mode, and mocked n8n sign-in and failure responses. Mobile and desktop screenshots were inspected. Actual GitHub hosting, real n8n, live verification, third-party cookies and physical phones still require staging checks.
+## Editing and checks
 
-Use approved product images and final event artwork before launch. The existing product illustrations, monogram, generated event backdrop, units and prices are placeholders for sign-off. The bundled fonts carry their own licences.
+Edit event details in `assets/js/config.js`, products in `assets/js/catalogue.js`, silhouettes in `assets/js/art.js`, and the demo fixtures in `assets/js/preview.js`. After changing the fixtures or catalogue, reset the demo data. Keep any referenced fixture product names in sync. Font licences are included under `assets/fonts/`.
+
+GitHub Pages loads the source modules. After editing JavaScript, run `node tools/build-local.mjs` to update the optional file-opening fallback.
+
+With Node.js 20 or newer, run the model checks using `node --test tests/*.test.js`. With Python Playwright and Chromium available, run the browser walkthrough in a separate terminal while the local server is running.
+
+```sh
+python3 tests/walkthrough.py http://127.0.0.1:3000/
+```
+
+The walkthrough opens an isolated browser profile. It checks both guest and staff flows, inventory and receipt calculations, search, stock updates, reloading and route widths. It never contacts an external order service.
