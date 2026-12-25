@@ -1,6 +1,8 @@
 # Makarapa Day VIP
 
-A static guest and staff demo for the 8th anniversary event. It includes 30 fictional VIP tables, 39 sample orders, 226 menu items and a shared stock count. Prices use South African rand. Receipts use Johannesburg time.
+A static guest and staff demo for the 8th anniversary event. It includes 30 fictional VIP tables, 39 sample orders, 226 menu items and a shared stock count. Prices use South African rand. All activity takes place on **28 December 2026**. Order rows and status updates show only the time in 24-hour South African Standard Time (SAST).
+
+The simulated clock starts at 19:41 after a day of sample orders. The first new order is recorded at 19:42 if no other action has advanced the clock. New orders, status changes, packing and stock adjustments advance it by one minute per action. Near midnight the steps get shorter to keep the entire demo on the 28th. Previously saved activity in the same browser is moved onto the event day automatically.
 
 ## Try the demo
 
@@ -18,7 +20,7 @@ Visit [Guest access](http://127.0.0.1:3000/) and [Admin](http://127.0.0.1:3000/a
 4. In **Admin → Orders**, review the new order, confirm, start preparing, check the items, mark ready and verify age for alcohol before delivery. Alternatively, cancel before delivery and enter the reason to restore the tab and release the stock.
 5. In **Tabs**, search for a name, VIP table or order reference. **History** shows that table’s receipts and the option to pause service. **Place order** opens a staff basket that leaves the guest’s draft intact. Staff orders appear on My Tab with the source **VIP desk**.
 6. In **Inventory**, search for Olmeca Gold and add stock. Check the menu for the change from sold out to available. The CSV reflects the current filters. A six-pack counts as one unit.
-7. **Overview** shows tab totals, cumulative spending over 24 hours or seven days, progress rings, open orders and stock alerts. The ordering control switches between pre-orders and event day. Each has its own open, paused or closed setting. Existing orders and history remain accessible.
+7. **Overview** shows tab totals, cumulative spending from 10:00 to the current simulated event time, progress rings, open orders and stock alerts. The demo starts with event-day ordering open. The ordering control can also switch to pre-orders on the same day. Each has its own open, paused or closed setting. Existing orders and history remain accessible.
 
 Use **Account → Change guest** to switch guests. VIP 002 starts fully used. VIP 030 starts unused. To start over, open **Need help? → Reset demo data** from the sign-in page. This clears the demo changes in this browser for this site.
 

@@ -34,7 +34,7 @@ export const local = (t, options) =>
   new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Johannesburg', ...options }).format(new Date(t))
 export const date = (t) => local(t, { day: 'numeric', month: 'short', year: 'numeric' })
 export const clock = (t) => local(t, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-export const stamp = (t) => date(t) + ' · ' + clock(t) + ' SAST'
+
 export const norm = (s) =>
   String(s)
     .normalize('NFD')

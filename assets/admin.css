@@ -1581,3 +1581,28 @@ dialog.wide-modal {
     font-size: 12px;
   }
 }
+.event-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #456387;
+  background: #eff5fe;
+  font-size: 13px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+.event-time b {
+  color: #104da7;
+}
+@media (max-width: 400px) {
+  .event-time {
+    font-size: 12px;
+    padding: 6px 8px;
+    gap: 4px;
+  }
+  .topline .kicker {
+    letter-spacing: 0.08em;
+    font-size: 9px;
+  }
+}

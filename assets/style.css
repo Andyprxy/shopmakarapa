@@ -1563,7 +1563,7 @@ body:not([data-page^='admin']) {
   .home .tracker {
     padding: 28px;
   }
-  .orders-home .spread:has(> h2) {
+  .orders-home .history-header {
     min-height: 64px;
   }
   .orders-home h2 {
@@ -1825,4 +1825,10 @@ body:not([data-page^='admin']) {
   .order-row .after .line {
     font-size: 12px;
   }
+}
+.history-header small {
+  font-size: 13px;
+  display: block;
+  margin-top: 4px;
+  letter-spacing: 0.02em;
 }

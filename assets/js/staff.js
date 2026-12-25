@@ -12,12 +12,11 @@ import {
   ref,
   date,
   clock,
-  stamp,
   norm,
   notify,
   failure,
 } from './ui.js'
-import { active, name, steps } from './preview.js'
+import { active, name, steps, spendingSeries } from './preview.js'
 import { art } from './art.js'
 
 const section = page.split('/')[1]
@@ -33,7 +32,6 @@ const filters = {
   table: '',
   status: 'Open',
 }
-const view = { period: 24 }
 let data,
   modal,
   busy = false,
@@ -74,7 +72,7 @@ const stats = (rows) =>
 const blanks = (n, text) => `<tr><td class="empty" colspan="${n}">${text}</td></tr>`
 const actions = () => btn('manual', icon('plus', 18) + ' New order', '', 'primary')
 const heading = (extra = '') => `<div class="topline">
-  <div><p class="kicker">Makarapa Day / VIP desk</p><h1>${titles[section]}</h1></div>
+  <div><p class="kicker">Makarapa Day · ${date(data.event.date)} · SAST</p><h1>${titles[section]}</h1></div>
   <div class="tools">${extra}</div>
 </div>`
 const toolbar = (fields) => `<div class="toolbar">${fields}${btn('clear', 'Clear filters')}</div>`
@@ -149,13 +147,7 @@ function overview() {
     <div class="overview-grid">
       <section class="panel spend">
         <div class="panelhead"><h2>Tab spending</h2>
-        <select id="period" aria-label="Spending period">${options(
-          [
-            [24, 'Last 24 hours'],
-            [168, 'Last 7 days'],
-          ],
-          view.period,
-        )}</select></div>
+        <div class="event-time">${icon('time', 16)} Event time <b>${clock(data.eventTime)}</b></div></div>
         <div id="chart"></div>
       </section>
       <section class="panel rings"><div class="panelhead"><h2>Event progress</h2></div>
@@ -205,21 +197,20 @@ function overview() {
     </div>`
 }
 function bindChart() {
-  const days = view.period === 168
-  const n = days ? 7 : 12,
-    end = Date.now(),
-    dt = (view.period * 3600000) / n
-  const start = end - dt * n
-  const totals = Array(n + 1).fill(0)
-  for (const o of data.orders) {
-    if (!active(o) && o.status !== 'Delivered') continue
-    const time = Date.parse(o.created)
-    if (time >= start && time <= end) totals[Math.max(1, Math.ceil((time - start) / dt))] += o.total
+  const series = spendingSeries(data)
+  const start = series[0].time
+  const totals = series.map((p) => p.used)
+  const high = Math.max(40000, Math.ceil(Math.max(...totals) / 4000000) * 4000000)
+  const label = (i) => clock(series[i].time)
+  const points = series.map(({ time, used }) => [
+    (100 * (time - start)) / (data.eventTime - start),
+    100 - (used * 100) / high,
+  ])
+  const n = series.length - 1
+  const tick = (i) => {
+    if (i === n || i === 0) return true
+    return i % 2 === 0 && points[i][0] < 87
   }
-  for (let i = 1; i <= n; i++) totals[i] += totals[i - 1]
-  const high = Math.max(40000, Math.ceil(totals[n] / 4000000) * 4000000)
-  const label = (i) => (days ? date(start + dt * i).slice(0, 6) : clock(start + dt * i))
-  const points = totals.map((v, i) => [(i * 100) / n, 100 - (v * 100) / high])
   const trace = points.map(([x, y]) => x + ',' + y).join(' ')
   const moneyShort = (v) => (v >= 100000 ? 'R' + v / 100000 + 'k' : money(v))
   $('#chart').innerHTML =
@@ -237,7 +228,7 @@ function bindChart() {
           [x, y],
           i,
         ) => `<button class="point" style="left:${x}%;top:${y}%" aria-label="${label(i)} · ${money(totals[i])}"><span>${label(i)} · ${money(totals[i])}</span></button>
-      ${!days && i % 2 ? '' : `<small class="xlab ${(days ? ![0, 2, 4, 7].includes(i) : i % 4) ? 'skip' : ''}" style="left:${x}%">${label(i)}</small>`}`,
+      ${!tick(i) ? '' : `<small class="xlab ${i !== n && (i % 4 || x > 77) ? 'skip' : ''}" style="left:${x}%">${label(i)}</small>`}`,
       )
       .join('')}
     </div>`
@@ -300,7 +291,7 @@ function tabList() {
           return `<tr>
         <td>${client(u)}</td>
         <td><b>VIP ${u.number}</b><small>${u.packageName}</small></td>
-        <td>${last ? `<b>${money(last.total)}${!active(last) && last.status !== 'Delivered' ? ' · credited' : ''}</b><small>${date(last.created)} · ${clock(last.created)}</small>` : '<small>No orders yet</small>'}</td>
+        <td>${last ? `<b>${money(last.total)}${!active(last) && last.status !== 'Delivered' ? ' · credited' : ''}</b><small>${clock(last.created)}</small>` : '<small>No orders yet</small>'}</td>
         <td>${progress(u)}</td>
         <td><div class="rowtools">${btn('manual', icon('plus', 15) + ' Place order', u.id, 'text-btn', u.available && u.service && isOpen() ? '' : 'disabled')}
         ${btn('history', icon('history', 15) + ' History', u.id)}</div></td>
@@ -348,7 +339,7 @@ function orderList() {
       rows
         .map(
           (o) => `<tr>
-      <td><b>${ref(o.id)}</b><small>${date(o.created)} · ${clock(o.created)}</small></td>
+      <td><b>${ref(o.id)}</b><small>${clock(o.created)}</small></td>
       <td><b>VIP ${o.number}</b><small>${h(o.name)}${o.source === 'Staff' ? ' · Staff order' : ''}</small></td>
       <td>${o.items.map((i) => `<div class="item-summary">${i.qty} × ${h(i.name)} <small>${h(i.unit)}</small></div>`).join('')}</td>
       <td><b>${money(o.total)}</b></td><td>${badge(o.status)}</td>
@@ -379,7 +370,7 @@ function historyModal(id) {
         .map(
           (o) => `<article class="historycard">
       <div class="spread"><b>${ref(o.id)} · ${money(o.total)}</b>${badge(o.status)}</div>
-      <small>${stamp(o.created)} · ${o.source}</small>
+      <small>${clock(o.created)} · ${o.source}</small>
       ${receiptLines(o)}
       ${btn('order', 'View order ' + icon('next', 16), o.id)}
     </article>`,
@@ -401,7 +392,7 @@ function orderModal(id) {
   }[o.status]
   show(
     'Order ' + ref(o.id),
-    `<div class="spread"><div><h3>VIP ${o.number} · ${h(o.name)}</h3><small>${stamp(o.created)} · ${o.source}</small></div>${badge(o.status)}</div>
+    `<div class="spread"><div><h3>VIP ${o.number} · ${h(o.name)}</h3><small>${clock(o.created)} · ${o.source}</small></div>${badge(o.status)}</div>
     ${receiptLines(o)}
     ${
       active(o)
@@ -413,7 +404,7 @@ function orderModal(id) {
     ${btn('cancel', o.status === 'Submitted' ? 'Decline / cancel' : 'Cancel order', id, 'danger')}</div>`
         : ''
     }
-    <div class="timeline"><h3>Order history</h3>${o.timeline.map((t) => `<div>${icon('check', 17)}<span>${h(t.status)}${t.reason ? ' · ' + h(t.reason) : ''}<small>${stamp(t.time)} · ${h(t.actor)}</small></span></div>`).join('')}</div>
+    <div class="timeline"><h3>Order history</h3>${o.timeline.map((t) => `<div>${icon('check', 17)}<span>${h(t.status)}${t.reason ? ' · ' + h(t.reason) : ''}<small>${clock(t.time)} · ${h(t.actor)}</small></span></div>`).join('')}</div>
     ${btn('history', 'All orders for VIP ' + o.number + ' ' + icon('next', 16), o.owner)}`,
   )
 }
@@ -509,7 +500,7 @@ function stockModal(id, picker = false) {
     <label>Quantity (${h(p.unit)})<input id="qty" type="number" min="1" max="100000" required step="1" value="1" inputmode="numeric"></label>
     <div class="stockcalc" aria-live="polite"></div>
     ${btn('saveStock', 'Save adjustment', p.id, 'primary')}
-    ${movements.length ? `<div class="timeline"><h3>Stock adjustments</h3>${movements.map((a) => `<div><span>${a.before} → ${a.after} on hand · ${h(a.reason)}<small>${stamp(a.time)}</small></span></div>`).join('')}</div>` : ''}`,
+    ${movements.length ? `<div class="timeline"><h3>Stock adjustments</h3>${movements.map((a) => `<div><span>${a.before} → ${a.after} on hand · ${h(a.reason)}<small>${clock(a.time)}</small></span></div>`).join('')}</div>` : ''}`,
   )
   const calculate = () => {
     const add = $('#method').value === 'add'
@@ -798,10 +789,7 @@ async function refresh() {
   try {
     const next = await api('dashboard')
     if (modal.open || busy) return
-    if (JSON.stringify(next) === JSON.stringify(data)) {
-      if (section === 'overview' && !document.activeElement?.classList.contains('point')) bindChart()
-      return
-    }
+    if (JSON.stringify(next) === JSON.stringify(data)) return
     data = next
     const field = document.activeElement
     render()
@@ -833,10 +821,6 @@ export async function init() {
     if (el.closest('#desk') && el.id in filters) {
       filters[el.id] = el.value
       list()
-    }
-    if (el.id === 'period') {
-      view.period = +el.value
-      bindChart()
     }
     if (el.id === 'age')
       $('[data-act="advance"]').disabled =

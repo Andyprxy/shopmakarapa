@@ -1,6 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { seed, dashboard, name, run, active } from '../assets/js/preview.js'
+import {
+  seed,
+  dashboard,
+  name,
+  run,
+  active,
+  migrateEventDay,
+  spendingSeries,
+} from '../assets/js/preview.js'
 import { art, profile } from '../assets/js/art.js'
 
 function demo() {
@@ -133,4 +141,77 @@ test('Paused orders, stale prices and incomplete handover are rejected', () => {
   assert.throws(() => progress('Delivered'))
   act('manage', { action: 'progress', id, status: 'Delivered', ageChecked: true })
   assert.equal(state().orders[0].status, 'Delivered')
+})
+
+function checkEventTimes(db) {
+  const start = Date.parse('2026-12-28T00:00:00+02:00')
+  const inDay = (t) => assert.ok(Date.parse(t) >= start && Date.parse(t) < start + 86400000, t)
+  for (const order of db.orders) {
+    inDay(order.created)
+    assert.equal(order.created, order.timeline[0].time)
+    order.timeline.forEach((step, i) => {
+      inDay(step.time)
+      if (i) assert.ok(step.time >= order.timeline[i - 1].time)
+    })
+    for (const line of order.items) if (line.packed_at) inDay(line.packed_at)
+  }
+  for (const row of [...db.ledger, ...db.audit]) inDay(row.time)
+  const series = spendingSeries(dashboard(db))
+  assert.equal(
+    series.at(-1).used,
+    dashboard(db).owners.reduce((n, u) => n + u.spent, 0),
+  )
+  assert.equal(series.at(-1).time, db.eventTime)
+  assert.ok(series.every((p) => p.time >= start && p.time < start + 86400000))
+}
+test('Event-day time is stable across dates, credits, stock changes and extended demos', () => {
+  const db = seed()
+  checkEventTimes(db)
+  assert.equal(db.eventTime, Date.parse('2026-12-28T19:41+02:00'))
+  const p = db.products[0]
+  const change = (payload) => run(db, 0, 'manage', payload)
+  const { id } = change({
+    action: 'manual',
+    id: 1,
+    key: 'staff',
+    available: 2900000,
+    lines: [{ product: p.id, price: p.price, qty: 1 }],
+  })
+  assert.equal(db.orders[0].created, '2026-12-28T17:42:00.000Z')
+  checkEventTimes(db)
+  change({ action: 'progress', id, status: 'Cancelled', reason: 'Table request' })
+  assert.equal(db.ledger[0].time, db.orders[0].timeline.at(-1).time)
+  checkEventTimes(db)
+  for (let i = 0; i < 1000; i++)
+    change({ action: 'stock', id: p.id, previous: p.stock, stock: p.stock + 1 })
+  checkEventTimes(db)
+})
+test('Migrating a saved multi-day demo keeps economic data and time relationships', () => {
+  const db = seed()
+  const p = db.products[0]
+  run(db, 1, 'basket', { product: p.id, price: p.price, qty: 1, version: 0 })
+  run(db, 0, 'manage', { action: 'progress', id: 39, status: 'Confirmed' })
+  run(db, 0, 'manage', { action: 'stock', id: p.id, stock: p.stock + 7, previous: p.stock })
+  run(db, 0, 'manage', {
+    action: 'manual',
+    id: 1,
+    key: 'first',
+    available: 2900000,
+    lines: [{ product: p.id, price: p.price, qty: 1 }],
+  })
+  run(db, 0, 'manage', { action: 'progress', id: 40, status: 'Cancelled', reason: 'Owner request' })
+  const snapshot = structuredClone(db)
+  delete db.eventTime
+  Object.assign(db.event, { phase: 'preorders', preorders: 'open', service: 'closed' })
+  const previous = (t) => new Date(Date.parse(t) - 86400000 * 4).toISOString()
+  for (const o of db.orders) {
+    o.created = previous(o.created)
+    for (const t of o.timeline) t.time = previous(t.time)
+    for (const item of o.items) if (item.packed_at) item.packed_at = previous(item.packed_at)
+  }
+  for (const row of [...db.ledger, ...db.audit]) row.time = previous(row.time)
+  assert.equal(migrateEventDay(db), true)
+  checkEventTimes(db)
+  assert.deepEqual(db, snapshot)
+  assert.equal(migrateEventDay(db), false)
 })

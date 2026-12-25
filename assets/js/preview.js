@@ -36,11 +36,23 @@ const names = [
 export const steps = ['Submitted', 'Confirmed', 'Preparing', 'Ready', 'Delivered']
 export const active = (o) => steps.slice(0, -1).includes(o.status)
 export const name = (p) => (p.brand + ' ' + p.variant).trim()
-const now = () => new Date().toISOString()
+// The demonstration clock belongs to the event, not the device. Store UTC
+// instants, with the date and wall times anchored to South Africa (UTC+02).
+const minute = 60_000
+const eventAt = (date, time) => Date.parse(date + 'T' + time + ':00+02:00')
+function nextTime(db) {
+  const last = eventAt(db.event.date, '23:59') + minute - 1
+  // Show progress even if the presenter runs several steps in quick succession.
+  // Keep long rehearsals inside the last hour, without crossing midnight.
+  const step = Math.min(minute, Math.ceil((last - db.eventTime) / 60))
+  db.eventTime += step
+  return new Date(db.eventTime).toISOString()
+}
+
 const check = (ok, message = 'Please check your selection.') => {
   if (!ok) throw Object.assign(Error(message), { status: 409 })
 }
-function entry(db, uid, kind, amount, reason, order_id = null, time = now()) {
+function entry(db, uid, kind, amount, reason, order_id = null, time = nextTime(db)) {
   db.ledger.unshift({
     id: db.ledger.length + 1,
     owner: uid,
@@ -81,7 +93,7 @@ function item(p, qty) {
     packed_by: null,
   }
 }
-function place(db, uid, items, time = now(), requestKey = null, staff = false) {
+function place(db, uid, items, time = nextTime(db), requestKey = null, staff = false) {
   const u = account(db, uid),
     total = items.reduce((s, i) => s + i.price * i.qty, 0)
   const id = db.orders.length + 1
@@ -103,7 +115,7 @@ function place(db, uid, items, time = now(), requestKey = null, staff = false) {
   entry(db, uid, 'Debit', -total, 'Order', id, time)
   return o
 }
-function transition(db, o, status, reason = '', time = now()) {
+function transition(db, o, status, reason = '', time = nextTime(db)) {
   const actor = 'VIP desk'
   if (['Cancelled', 'Declined'].includes(status))
     entry(db, o.owner, 'Reversal', o.total, reason, o.id, time)
@@ -147,7 +159,8 @@ export function seed() {
     ledger: [],
     baskets: {},
     audit: [],
-    event: { ...publicEvent, phase: 'preorders', preorders: 'open', service: 'closed' },
+    event: { ...publicEvent, phase: 'service', preorders: 'closed', service: 'open' },
+    eventTime: eventAt(publicEvent.date, '19:41'),
   }
   names.forEach((owner, i) => {
     const uid = i + 1,
@@ -161,7 +174,15 @@ export function seed() {
       service: true,
       version: 0,
     })
-    entry(db, uid, 'Allocation', pkg.allowance, pkg.name, null, minutesAgo(12000))
+    entry(
+      db,
+      uid,
+      'Allocation',
+      pkg.allowance,
+      pkg.name,
+      null,
+      new Date(eventAt(db.event.date, '09:30')).toISOString(),
+    )
   })
   // Replay complete orders so chart values, balances and stock agree from the first visit.
   const fixtures = [
@@ -205,16 +226,50 @@ export function seed() {
     [7, 'Clase Azul Reposado', 1, 'Still water', 2],
     [12, 'Martell Blue Swift', 2, 'Savanna Dry', 3],
   ]
-  function minutesAgo(m) {
-    return new Date(Date.now() - m * 60000).toISOString()
-  }
-  const recent = [
-    1360, 1280, 1150, 1030, 1000, 920, 820, 650, 620, 530, 510, 460, 410, 390, 315, 250, 240, 160, 131,
-    125, 88, 77, 60, 51, 42, 36, 22, 14, 8, 3,
+  const times = [
+    '10:12',
+    '10:42',
+    '11:03',
+    '11:17',
+    '11:39',
+    '12:08',
+    '12:23',
+    '12:48',
+    '13:02',
+    '13:25',
+    '13:44',
+    '14:03',
+    '14:22',
+    '14:43',
+    '15:06',
+    '15:21',
+    '15:33',
+    '15:55',
+    '16:07',
+    '16:26',
+    '16:39',
+    '16:55',
+    '17:14',
+    '17:33',
+    '17:48',
+    '18:02',
+    '18:13',
+    '18:25',
+    '18:42',
+    '18:54',
+    '19:01',
+    '19:05',
+    '19:10',
+    '19:14',
+    '19:18',
+    '19:26',
+    '19:32',
+    '19:36',
+    '19:39',
   ]
   fixtures.forEach(([uid, a, q1, b, q2], i) => {
-    const elapsed = i < 9 ? 9550 - i * 940 : recent[i - 9]
-    const time = (m) => minutesAgo(elapsed - m)
+    const start = eventAt(db.event.date, times[i])
+    const time = (m) => new Date(start + m * minute).toISOString()
     const get = (n) => products.find((p) => name(p) === n)
     const items = [item(get(a), q1)]
     if (b) items.push(item(get(b), q2))
@@ -245,6 +300,62 @@ export function seed() {
   })
   return db
 }
+// Upgrade a previously saved, rolling-date demo in place. Reuse the new
+// schedule for the original fixtures. Keep later user activity in its original
+// sequence, including linked receipt/debit and cancellation/credit pairs.
+export function migrateEventDay(db) {
+  if (Number.isFinite(db.eventTime)) return false
+  const sample = seed()
+  db.eventTime = sample.eventTime
+  db.event.date = sample.event.date
+  const status = db.event[db.event.phase]
+  Object.assign(db.event, { phase: 'service', service: status, preorders: 'closed' })
+  const pending = []
+  const orderById = new Map(db.orders.map((order) => [order.id, order]))
+  for (const order of db.orders) {
+    const fixture = sample.orders.find((o) => o.id === order.id)
+    order.timeline.forEach((row, index) => {
+      const initial = fixture?.timeline[index]
+      if (initial) row.time = initial.time
+      else pending.push([row, 'time'])
+    })
+    order.items.forEach((item, index) => {
+      if (!item.packed_at) return
+      const packed = fixture?.items[index]?.packed_at
+      if (packed) item.packed_at = packed
+      else pending.push([item, 'packed_at'])
+    })
+  }
+  for (const record of db.audit) pending.push([record, 'time'])
+  pending.sort(([a, ak], [b, bk]) => Date.parse(a[ak]) - Date.parse(b[bk]))
+  for (const [row, field] of pending) row[field] = nextTime(db)
+  for (const order of db.orders) order.created = order.timeline[0].time
+  for (const row of db.ledger) {
+    const order = orderById.get(row.order_id)
+    if (!order) row.time = new Date(eventAt(db.event.date, '09:30')).toISOString()
+    else row.time = row.kind === 'Reversal' ? order.timeline.at(-1).time : order.created
+  }
+  return true
+}
+
+export function spendingSeries(data) {
+  const first = eventAt(data.event.date, '10:00')
+  const through = data.eventTime
+  const times = []
+  for (let t = first; t < through - 30 * minute; t += 60 * minute) times.push(t)
+  times.push(through)
+  // Count credits when issued. The final point is the current net spend.
+  const ledger = data.ledger
+    .filter((row) => row.order_id)
+    .sort((a, b) => Date.parse(a.time) - Date.parse(b.time))
+  let used = 0,
+    i = 0
+  return times.map((time) => {
+    while (i < ledger.length && Date.parse(ledger[i].time) <= time) used -= ledger[i++].amount
+    return { time, used }
+  })
+}
+
 function stock(db) {
   const reserved = new Map()
   for (const o of db.orders.filter(active))
@@ -278,6 +389,7 @@ export function dashboard(db) {
   })
   return {
     event: db.event,
+    eventTime: db.eventTime,
     owners: db.owners.map((o) => account(db, o.id)),
     packages: db.packages,
     products: db.products,
@@ -338,7 +450,7 @@ function edit(db, uid, b, submit) {
         items.map((i) => [i.product, i.qty, i.price, i.name, i.unit, product(i.product).free]),
       ) === JSON.stringify(b.lines),
     )
-    const order = place(db, uid, items, now(), b.key)
+    const order = place(db, uid, items, nextTime(db), b.key)
     db.baskets[uid] = []
     db.owners[uid - 1].version++
     return { id: order.id }
@@ -368,7 +480,7 @@ function manage(db, b) {
       return item(drink, qty)
     })
     check(items.reduce((sum, i) => sum + i.qty * i.price, 0) <= u.available, 'Insufficient tab balance.')
-    const order = place(db, id, items, now(), b.key, true)
+    const order = place(db, id, items, nextTime(db), b.key, true)
     return { id: order.id }
   }
   if (action === 'progress') {
@@ -378,7 +490,7 @@ function manage(db, b) {
     if (b.status === 'pack') {
       check(o.status === 'Preparing')
       const i = o.items.find((x) => x.product === b.product)
-      i.packed_at = b.packed ? now() : null
+      i.packed_at = b.packed ? nextTime(db) : null
       i.packed_by = b.packed ? 'VIP desk' : null
     } else {
       if (['Cancelled', 'Declined'].includes(b.status)) check(b.reason?.trim(), 'Enter a reason.')
@@ -416,7 +528,7 @@ function manage(db, b) {
     const held = stock(db).find((x) => x.id === id).reserved
     check(b.stock >= held, 'Stock cannot fall below the reserved quantity.')
     check(b.stock !== p.stock, 'Enter a different quantity.')
-    db.audit.unshift({ id, time: now(), before: p.stock, after: b.stock, reason: b.reason })
+    db.audit.unshift({ id, time: nextTime(db), before: p.stock, after: b.stock, reason: b.reason })
 
     p.stock = b.stock
   } else if (action === 'event') {

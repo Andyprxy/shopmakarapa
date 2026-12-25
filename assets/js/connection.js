@@ -1,6 +1,6 @@
 // Same-origin IndexedDB transactions serialize writes from the guest and VIP desk.
 // A browser tab remembers only the selected guest, never an access code.
-import { seed, run } from './preview.js'
+import { seed, run, migrateEventDay } from './preview.js'
 const scope = 'md:vip-demo:3:' + new URL('../../', import.meta.url).pathname
 const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(scope) : null
 if (channel) channel.onmessage = () => dispatchEvent(new Event('vip-update'))
@@ -27,8 +27,9 @@ export async function request(action, payload) {
     load.onsuccess = () => {
       try {
         const event = action === 'reset' ? seed() : load.result || seed()
+        const migrated = migrateEventDay(event)
         if (action !== 'reset') result = run(event, uid, action, payload)
-        if (!load.result || write) store.put(event, 'event')
+        if (!load.result || migrated || write) store.put(event, 'event')
       } catch (e) {
         error = e
         tx.abort()

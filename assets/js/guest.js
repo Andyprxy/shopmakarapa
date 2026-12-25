@@ -14,7 +14,6 @@ import {
   ref,
   date,
   clock,
-  stamp,
   norm,
   notify,
   failure,
@@ -95,7 +94,7 @@ function orderRow(o) {
     'receipt/?id=' + o.id,
     `<div class="stack tight">
        <div class="spread"><b>${ref(o.id)} <span class="order-total">· ${money(o.total)}</span></b>${badge(o.status)}</div>
-       <small>${stamp(o.created)} · ${o.source === 'Staff' ? 'VIP desk' : 'Guest'}</small>
+       <small>${clock(o.created)} · ${o.source === 'Staff' ? 'VIP desk' : 'Guest'}</small>
        <div class="purchased">${o.items
          .map(
            (i) => `<div class="spread purchase">
@@ -121,7 +120,7 @@ function home() {
       ${link('account/', icon('help') + ' Help')}</div>
     </section>
     <section class="orders-home stack">
-    <div class="spread"><h2>Order history</h2>${link('history/?activity=1', 'Balance activity ' + icon('next', 16))}</div>
+    <div class="spread history-header"><div><h2>Order history</h2><small>${date(event.date)} · SAST</small></div>${link('history/?activity=1', 'Balance activity ' + icon('next', 16))}</div>
     ${data.orders.map(orderRow).join('') || '<div class="card"><h3>No orders yet</h3><p>Your itemised orders will appear here.</p></div>'}
     </section>`
 }
@@ -282,23 +281,16 @@ function basket(review = false) {
 }
 function history() {
   const activity = param.has('activity')
-  let day = ''
   const list = (activity ? data.ledger : data.orders)
     .map((o) => {
-      const d = date(o.time || o.created)
-      const title = day !== d ? '<h3 class="day">' + d + '</h3>' : ''
-      day = d
-      if (!activity) return title + orderRow(o)
+      if (!activity) return orderRow(o)
       const entry = `<div><b>${h(o.kind)} ${o.order_id ? '· ' + ref(o.order_id) : ''}</b><small>${clock(o.time)} · ${h(o.reason)}</small></div><b>${money(o.amount)}</b>`
-      return (
-        title +
-        (o.order_id
-          ? link('receipt/?id=' + o.order_id, entry, 'spread card ledger')
-          : '<div class="spread card ledger">' + entry + '</div>')
-      )
+      return o.order_id
+        ? link('receipt/?id=' + o.order_id, entry, 'spread card ledger')
+        : '<div class="spread card ledger">' + entry + '</div>'
     })
     .join('')
-  return `<h1>History</h1><div class="filters switch">${link('history/', 'Orders', 'chip ' + (!activity ? 'selected' : ''))}${link('history/?activity=1', 'Balance activity', 'chip ' + (activity ? 'selected' : ''))}</div>
+  return `<div class="spread"><h1>History</h1><small>${date(event.date)} · SAST</small></div><div class="filters switch">${link('history/', 'Orders', 'chip ' + (!activity ? 'selected' : ''))}${link('history/?activity=1', 'Balance activity', 'chip ' + (activity ? 'selected' : ''))}</div>
  ${list || '<p class="card">No orders yet.</p>'}`
 }
 function receipt() {
@@ -307,13 +299,13 @@ function receipt() {
   const credit = data.ledger.find((e) => e.order_id === id && e.kind === 'Reversal')
   return `<p class="eyebrow">Demo receipt · ${o.source === 'Staff' ? 'VIP desk' : 'Guest'}</p>
  <div class="spread"><h1>${ref(id)}</h1>${badge(o.status)}</div>
- <p>${h(user.name)} · VIP ${h(o.number)}<br>${stamp(o.created)}</p>
+ <p>${h(user.name)} · VIP ${h(o.number)}<br>${date(event.date)} · ${clock(o.created)} SAST</p>
  <section class="card stack">${lines(o.items)}
  ${row('Order total', o.total, 'emphasis')}${row('Balance before', o.previous)}${row('Balance after', o.previous - o.total)}
- ${credit ? `<div class="warning">${row('Credited', credit.amount)}<small>${stamp(credit.time)} · ${h(credit.reason)}</small></div>` : ''}
+ ${credit ? `<div class="warning">${row('Credited', credit.amount)}<small>${clock(credit.time)} · ${h(credit.reason)}</small></div>` : ''}
  </section>
  <section class="card stack"><h2>Order status</h2>
- ${o.timeline.map((t) => `<div class="spread"><b class="line">${icon('check', 18)} ${h(t.status)}</b><small>${stamp(t.time)}</small></div>`).join('')}</section>
+ ${o.timeline.map((t) => `<div class="spread"><b class="line">${icon('check', 18)} ${h(t.status)}</b><small>${clock(t.time)}</small></div>`).join('')}</section>
  ${link('vip/', icon('tab') + ' Back to My Tab', 'btn')}
  ${link('account/?order=' + id, icon('help') + ' Get help with this order', 'btn secondary')}`
 }
