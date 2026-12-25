@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+.private/
+*.sqlite*
+*.log
+node_modules/
+dist/
+test-output/
+*.zip
