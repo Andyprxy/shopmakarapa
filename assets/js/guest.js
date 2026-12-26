@@ -277,6 +277,7 @@ export function init(s) {
   listen(async () => {
     const fresh = await api('session')
     if (!fresh.signed || fresh.tables[0].table !== t.table) return location.reload()
+    if (fresh === s) return
     if (JSON.stringify(fresh) !== JSON.stringify(s)) {
       if (
         ['history', 'receipt', 'account'].includes(page) ||

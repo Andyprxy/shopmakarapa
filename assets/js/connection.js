@@ -1,57 +1,41 @@
+import {webhooks} from './config.js'
 export const staff = document.body.dataset.page.startsWith('admin')
-export const demo = window.mode === 'offline' || window.mode === 'test'
-export const demoData = async () => (demo ? import('./preview.js') : null)
-export async function api(action, data = {}) {
-  if (window.mode === 'offline') return offline(action, data)
-  if (!window.mode) throw Error('Site configuration unavailable. Reload the page.')
-  const res = await fetch('/api/' + action, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...data, staff }),
-    signal: AbortSignal.timeout(15000),
+export const demo=false
+export const demoData=async()=>null
+let cached, owner, revision
+export async function api(action,data={}){
+  const key='md26-web-'+(staff?'desk':'guest')
+  const token=sessionStorage.getItem(key)
+  const read=action==='session'
+  if(read && !token) return {signed:false}
+  const rev = read && token === owner && cached && revision
+  const endpoint = read ? webhooks.GET + (rev ? '?rev=' + encodeURIComponent(rev) : '') : webhooks.POST
+  const response=await fetch(endpoint,{
+    method:read?'GET':'POST',
+    headers:read?{Authorization:'Bearer '+token}:{'Content-Type':'application/json'},
+    body:read?undefined:JSON.stringify({action,data,staff,token}),
+    cache:'no-store',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(30000)
   })
-  const body = await res.json()
-  if (!res.ok) throw Object.assign(Error(body.error || 'Please try again.'), { status: res.status })
-  return body
-}
-let connection
-async function offline(action, d) {
-  const { seed, simulate, staffCode, samples } = await demoData()
-  const key = 'md26-' + (staff ? 'desk' : 'guest')
-  if (action === 'logout') {
-    sessionStorage.removeItem(key)
-    return {}
+  const result=await response.json()
+  if(!response.ok || result.error) {
+    if(result.status===401) sessionStorage.removeItem(key)
+    throw Object.assign(Error(result.error||'Check the VIP connection.'),{status:result.status||response.status})
   }
-  if (action === 'login') {
-    const who = staff
-      ? d.code === staffCode && 'desk'
-      : samples.find((t) => t.code === d.code.trim().toUpperCase())?.table
-    if (!who) throw Error('Check your test code.')
-    sessionStorage.setItem(key, who)
-    return {}
-  }
-  const db = await (connection ??= new Promise((resolve, reject) => {
-    const r = indexedDB.open('md26-vip-rehearsal', 1)
-    r.onupgradeneeded = () => r.result.createObjectStore('state')
-    r.onsuccess = () => resolve(r.result)
-    r.onerror = () => reject(r.error)
-  }))
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction('state', 'readwrite')
-    const store = tx.objectStore('state'),
-      read = store.get('event')
-    let result, error
-    read.onsuccess = () => {
-      try {
-        const state = read.result || seed()
-        result = simulate(state, sessionStorage.getItem(key), staff, action, d)
-        if (!read.result || action !== 'session') store.put(state, 'event')
-      } catch (e) {
-        error = e
-        tx.abort()
-      }
+  if (read) {
+    if (result.unchanged && rev && rev === result.revision) return cached
+    if (result.signed && (!Array.isArray(result.orders) || !Array.isArray(result.tables))) {
+      cached = null
+      throw Error('Incomplete session response.')
     }
-    tx.oncomplete = () => resolve(result)
-    tx.onabort = () => reject(error || tx.error)
-  })
+    revision = result.revision
+    delete result.revision
+    owner = token
+    cached = result
+  }
+  if(action==='login'){
+    if(!result.token) throw Error('Login did not return a session.')
+    sessionStorage.setItem(key,result.token)
+  }
+  if(action==='logout'||(read&&!result.signed)) sessionStorage.removeItem(key)
+  return result
 }

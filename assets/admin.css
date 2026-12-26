@@ -1163,3 +1163,12 @@ progress::-moz-progress-bar {
 @media(max-width:900px){.adminbar>div{flex-wrap:wrap;padding:10px 0}.adminbar nav{order:3;width:100%;justify-content:space-between}.adminbar nav a{flex:1}}
 @media(max-width:600px){.adminbar nav a{flex-direction:column;gap:4px;font-size:11px;padding:6px 0}.adminbar nav{gap:2px}#pending{display:none}.desk .kpi{padding:13px}.desk .kpi i{display:none}.desk .kpi strong{font-size:21px}.recent .avatar,.recent>svg{display:none}.recent .status{font-size:10px;padding:4px}.recent>b{min-width:0}.recent{padding:12px;gap:7px}.adminbar .guestlink{padding:0}.adminbar>div{gap:7px}.adminbar button{font-size:12px}.guestlink svg{display:none}}
 
+
+.desk .actions {flex-wrap:wrap;gap:10px}
+.monitor {display:inline-flex;align-items:center;gap:12px}
+#sync {display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#16735e;font-weight:600}
+#sync::before {content:'';width:7px;height:7px;border-radius:50%;background:currentColor}
+#sync.offline {color:#a44716}
+#sound {padding:0 13px;font-size:13px}
+#sound[aria-pressed=true] {background:#eff9f5;color:#146854;border-color:#bce1d5}
+@media(max-width:660px){.desk .monitor{width:100%;justify-content:space-between;margin-top:10px}}

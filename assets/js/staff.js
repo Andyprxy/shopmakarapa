@@ -1,3 +1,4 @@
+import {deskAlerts} from './desk-alerts.js'
 import { api, demo } from './connection.js'
 import {
   page,
@@ -80,7 +81,7 @@ export function init(s) {
   <button data-exit>Sign out</button></div></header>
 <main class="desk">
  <header class="between"><div><small>MAKARAPA DAY &nbsp; / &nbsp; 28 DEC 2026</small><h1>${views[area]}</h1></div>
- <div class="actions">${demo ? '<span class="mode">Test mode</span>' : ''}<span id="state"></span><button class="outline" id="toggle"></button></div></header>
+ <div class="actions">${demo ? '<span class="mode">Test mode</span>' : ''}<span class="monitor"><span id="sync" role="status">Live</span><button class="outline" type="button" id="sound" aria-pressed="false">Enable sound</button></span><span id="state"></span><button class="outline" id="toggle"></button></div></header>
  <div id="alerts"></div>
  ${
    area === 'overview'
@@ -89,7 +90,7 @@ export function init(s) {
  <select aria-label="Filter results" id="filter">${(area === 'products' ? ['All categories', ...categories] : area === 'orders' ? ['All orders', 'Open orders', ...stages] : ['All packages', ...Object.keys(packages)]).map((x) => `<option>${x}</option>`).join('')}</select>
  <button class="outline" id="export">${icon('download', 17)} CSV</button></div>`
  }
- <div id="body"></div><footer>Times in SAST · Updates every 10 seconds</footer></main>`
+ <div id="body"></div><footer>Times in SAST · Checks every 3 seconds while visible</footer></main>`
   if ($('#search')) {
     $('#search').value = query.get('table') || ''
     $('#search').oninput = $('#filter').onchange = render
@@ -232,10 +233,19 @@ ${valid.flatMap(o=>o.lines.map(l=>({o,l}))).slice(0,4).map(({o,l})=>`<button cla
     $('#body').innerHTML = html
     if(area==='overview')bindChart(chartData(all))
   }
-  async function refresh() {
+  const alerts = deskAlerts(s.orders, toast)
+  let reads = Promise.resolve()
+  function refresh() {
+    reads = reads.catch(() => {}).then(readDesk)
+    return reads
+  }
+  async function readDesk() {
     const next = await api('session')
     if (!next.signed) return go('admin/')
+    alerts.sync(true)
+    if (next === s) return
     if (JSON.stringify(next) !== JSON.stringify(s)) {
+      alerts.update(next.orders)
       s = next
       render()
     }
@@ -319,7 +329,7 @@ ${valid.flatMap(o=>o.lines.map(l=>({o,l}))).slice(0,4).map(({o,l})=>`<button cla
     })
   }
   render()
-  listen(refresh)
+  listen(refresh, alerts.sync)
   if (query.has('ref')) showOrder(query.get('ref'))
 }
 

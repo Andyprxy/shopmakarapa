@@ -26,3 +26,8 @@ export const escapeHTML = (s) =>
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;')
+
+export const webhooks = {
+  GET: 'https://engine.automania.cloud/webhook/makarapa-2026-session',
+  POST: 'https://engine.automania.cloud/webhook/makarapa-2026-action',
+}

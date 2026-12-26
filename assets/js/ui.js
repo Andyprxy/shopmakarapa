@@ -117,17 +117,29 @@ export function busy(button, fn) {
     }
   }
 }
-export function listen(refresh) {
-  let pending = false
-  setInterval(async () => {
-    if (pending || document.hidden || $('dialog') || $('form:focus-within')) return
+export function listen(refresh, sync) {
+  const period = admin ? 3000 : 5000
+  let pending = false, timer, failures = 0
+  async function poll() {
+    if (pending || document.hidden) return
+    const started = Date.now()
     pending = true
     try {
-      await refresh()
+      if (admin || !($('dialog') || $('form:focus-within'))) await refresh()
+      failures = 0
+      sync?.(true)
     } catch {
-      toast('Connection interrupted. Trying again…')
+      sync?.(false)
+      if (!failures++) toast('Connection interrupted. Trying again…')
     } finally {
       pending = false
+      if (!document.hidden) timer = setTimeout(poll, failures ?
+        Math.min(30000, period * 2 ** failures) : Math.max(300, period - (Date.now() - started)))
     }
-  }, 10000)
+  }
+  document.addEventListener('visibilitychange', () => {
+    clearTimeout(timer)
+    if (!document.hidden) poll()
+  })
+  timer = setTimeout(poll, period)
 }
