@@ -1,14 +1,10 @@
-import { event, packages, stages, money, escapeHTML as h } from './config.js'
-import { byId } from './catalogue.js'
+import { event, packages, stages, money, escapeHTML as h } from './config.js?v=advance1'
+import { byId } from './catalogue.js?v=advance1'
 export function requireThat(test, msg = 'Invalid request.', status = 400) {
   if (!test) throw Object.assign(new Error(msg), { status })
 }
-export function service(enabled, now, preview = false) {
-  return !preview && new Date(now + 7200000).toISOString().slice(0, 10) !== event.date
-    ? 'Ordering is available on 28 December 2026 (SAST).'
-    : enabled
-      ? ''
-      : 'Ordering is paused. Please check back shortly.'
+export function service(enabled) {
+  return enabled === true ? '' : 'Ordering is paused. Please check back shortly.'
 }
 export const balance = (table, orders) =>
   (table.credit ?? packages[table.plan].credit) -

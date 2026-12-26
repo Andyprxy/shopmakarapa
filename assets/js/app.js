@@ -1,6 +1,6 @@
-import { page, admin, url, go, app, h, $, brand, link, icon, busy, storage } from './ui.js'
-import { demo, demoData, api } from './connection.js'
-import { event } from './config.js'
+import { page, setPage, admin, url, go, app, h, $, brand, link, icon, busy, storage } from './ui.js?v=advance1'
+import { demo, demoData, api } from './connection.js?v=advance1'
+import { event } from './config.js?v=advance1'
 async function access() {
   const demoInfo = await demoData(),
     help = page === 'verify'
@@ -40,20 +40,24 @@ async function access() {
     e.currentTarget.innerHTML = icon(code.type === 'password' ? 'eye' : 'hide')
   }
   $('form').onsubmit = busy($('[type=submit]'), async () => {
-    await api('login', { code: code.value })
-    location.replace(url(admin ? 'admin/overview/' : 'menu/'))
+    const {session} = await api('login', { code: code.value })
+    await start(session)
   })
 }
-async function start() {
+async function start(initial) {
   try {
     if (page === 'verify') return await access()
-    if (page === 'admin' && sessionStorage.getItem('md26-web-desk')) return location.replace(url('admin/overview/'))
-    const s = await api('session')
+    const opening = page === 'admin' || !page || page === 'vip'
+    const destination = admin ? 'admin/overview' : 'menu'
+    const s = initial || await api('session')
     if (!s.signed)
       return page && page !== 'admin' ? location.replace(url(admin ? 'admin/' : '')) : await access()
-    if (page === 'admin' || !page || page === 'vip')
-      return location.replace(url(admin ? 'admin/overview/' : 'menu/'))
-    const mod = admin ? await import('./staff.js') : await import('./guest.js')
+    if (opening) {
+      history.replaceState(null, '', url(destination + '/'))
+      setPage(destination)
+      document.title = (admin ? 'Overview' : 'Menu') + ' · Makarapa Day VIP'
+    }
+    const mod = admin ? await import('./staff.js?v=advance1') : await import('./guest.js?v=advance1')
     await mod.init(s)
     document.addEventListener('click', async (e) => {
       if (!e.target.closest('[data-exit]')) return

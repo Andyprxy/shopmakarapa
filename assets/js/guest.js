@@ -1,6 +1,6 @@
-import { api, demo } from './connection.js'
+import { api, demo } from './connection.js?v=advance1'
 import {
-  page,
+  page, setPage,
   admin,
   app,
   $,
@@ -9,7 +9,6 @@ import {
   brand,
   link,
   icon,
-  go,
   url,
   modal,
   empty,
@@ -18,13 +17,22 @@ import {
   storage,
   norm,
   search,
-  toast,
-} from './ui.js'
-import { packages, event, clock, money, stages } from './config.js'
-import { menu, categories, byId } from './catalogue.js'
-import { balance, getLines, message } from './model.js'
-import { art } from './art.js'
-const query = new URL(location.href).searchParams
+} from './ui.js?v=advance1'
+import { packages, event, clock, money, stages } from './config.js?v=advance1'
+import { menu, categories, byId } from './catalogue.js?v=advance1'
+import { balance, getLines, message } from './model.js?v=advance1'
+import { art } from './art.js?v=advance1'
+const cheapest = Math.min(...menu.map(p => p.price))
+function openGuest(s, next, ref) {
+  if (ref) history.replaceState(null, '', url('receipt/?ref=' + encodeURIComponent(ref)))
+  else history.pushState(null, '', url(next + '/'))
+  setPage(next)
+  document.title = next[0].toUpperCase() + next.slice(1) + ' · Makarapa Day VIP'
+  init(s)
+  scrollTo(0, 0)
+}
+// Back/forward navigation always rechecks the current session and available credit.
+if (!admin) window.addEventListener('popstate', () => location.reload())
 const fine = 'Prices include VAT. Shots are 25 ml. Mixers are charged separately.'
 const hint = 'Alcohol is for guests aged 18 and over. Please drink responsibly.'
 export function orderLines(lines) {
@@ -57,29 +65,34 @@ function receipt(o, t) {
 }
 export function shop(s, t, root, mode = 'menu') {
   const key = (admin ? 'staff-' : 'vip-') + t.table
-  let state = JSON.parse(storage.getItem(key) || 'null') || { cart: {} }
-  const blocked =
-    s.closed ||
-    (t.paused
-      ? 'Service paused for this table. Please visit the VIP desk.'
-      : !(t.credit ?? packages[t.plan].credit)
-        ? 'Your table has no drinks credit.'
-        : '')
+  const state = JSON.parse(storage.getItem(key) || 'null') || { cart: {} }
   const available = balance(t, s.orders)
-  const lines = () => (Object.keys(state.cart).length ? getLines(state.cart) : [])
-  const sum = () => lines().reduce((n, l) => n + l.price * l.qty, 0)
-  const count = () => lines().reduce((n, l) => n + l.qty, 0)
+  const blocked = s.closed || (!s.enabled ? 'Ordering is paused. Please check back shortly.'
+    : t.paused ? 'Service paused for this table. Please visit the VIP desk.'
+    : !Number.isSafeInteger(available) || available <= 0 ? 'No drinks credit remaining.'
+    : available < cheapest ? 'Your remaining credit is below the lowest menu price.' : '')
+  let itemsInCart, cartTotal, quantity
+  function measure() {
+    itemsInCart = Object.keys(state.cart).length ? getLines(state.cart) : []
+    cartTotal = itemsInCart.reduce((n, l) => n + l.price * l.qty, 0)
+    quantity = itemsInCart.reduce((n, l) => n + l.qty, 0)
+  }
+  const exceeds = p => p.price > available - cartTotal
+  const canAdd = p => !blocked && !exceeds(p) && (state.cart[p.id] || 0) < 999
+  const canOrder = () => !blocked && cartTotal > 0 && cartTotal <= available
   const params = JSON.parse(storage.getItem(key + '-filter') || 'null') || {
     q: '',
     type: 'All drinks',
     unit: 'All servings',
   }
-  const step = (p) =>
-    `<div class="step">${state.cart[p.id] ? `<button data-less="${p.id}" aria-label="Remove one ${h(p.name)} ${p.unit}">${icon('minus', 17)}</button><b>${state.cart[p.id]}</b>` : ''}<button class="add" data-add="${p.id}" aria-label="Add ${h(p.name)} ${p.unit}" ${blocked || sum() + p.price > available || state.cart[p.id] >= 999 ? 'disabled' : ''}>${icon('plus', 19)}</button></div>`
+  function step(p) {
+    const reason = blocked || (exceeds(p) ? 'Insufficient credit' : !canAdd(p) ? 'Quantity limit reached' : '')
+    return `<div class="step">${state.cart[p.id] ? `<button data-less="${p.id}" aria-label="Remove one ${h(p.name)} ${p.unit}">${icon('minus', 17)}</button><b>${state.cart[p.id]}</b>` : ''}<button class="add" data-add="${p.id}" aria-label="Add ${h(p.name)} ${p.unit}${reason ? ' — ' + h(reason) : ''}" ${reason ? 'disabled title="' + h(reason) + '"' : ''}>${icon(reason ? 'lock' : 'plus', 19)}</button></div>`
+  }
   function basket(review) {
-    const items = lines(),
-      total = sum()
-    return `<div class="between"><h2>${review ? 'Review order' : 'Your basket'}</h2><span class="count">${count()}</span></div>
+    const items = itemsInCart,
+      total = cartTotal
+    return `<div class="between"><h2>${review ? 'Review order' : 'Your basket'}</h2><span class="count">${quantity}</span></div>
     ${
       !items.length
         ? empty('Your basket is empty', 'Use the + button to add drinks.') +
@@ -88,14 +101,14 @@ export function shop(s, t, root, mode = 'menu') {
     ${review ? orderLines(items) : items.map((l) => `<div class="basketline"><strong>${h(l.name)}</strong><small>${l.unit} · ${money(l.price)} each</small><div class="between">${step(l)}<b>${money(l.price * l.qty)}</b></div></div>`).join('')}
     <div class="summary"><div class="between">Available credit <b>${money(available)}</b></div><div class="between">Order total <b>${money(total)}</b></div>
     <div class="between total">${total > available ? 'Over by' : 'Credit after order'} <strong>${money(Math.abs(available - total))}</strong></div></div>
-    ${blocked ? `<p class="warning">${blocked}</p>` : total > available ? '<p class="warning">Reduce your basket to fit the available credit.</p>' : ''}
+    ${blocked ? `<p class="warning">${h(blocked)}</p>` : total > available ? '<p class="warning">Reduce your basket to fit the available credit.</p>' : ''}
     ${
       review
         ? `<div class="collect"><b>${icon('pin', 17)} VIP bar collection · VIP ${t.table}</b><p>${h(t.name)} · ${h(t.email)}</p><small>${demo ? 'Test order. No email will be sent.' : 'We’ll email a collection code. Show it at the VIP bar when your order is ready.'}</small></div>
     ${items.some((l) => l.alcohol) ? `<label class="check"><input id="adult" type="checkbox"> ${admin ? 'Guest confirms they are 18 or older.' : 'I confirm I am 18 or older.'}</label>` : ''}<div role="alert"></div>`
         : ''
     }
-    <button class="btn" data-next ${blocked || total > available ? 'disabled' : ''}>${review ? 'Confirm prepaid order' : 'Review order'} ${icon('arrow', 18)}</button>
+    <button class="btn" data-next ${!canOrder() ? 'disabled' : ''}>${review ? 'Confirm prepaid order' : 'Review order'} ${icon('arrow', 18)}</button>
     ${review ? '<button class="text" data-edit>Edit basket</button>' : '<small class="note">Prepaid · Collect at the VIP bar</small>'}`
     }`
   }
@@ -105,24 +118,38 @@ export function shop(s, t, root, mode = 'menu') {
     storage.setItem(key, JSON.stringify(state))
     const button = $('[data-next]', root)
     button.onclick = busy(button, async () => {
+      measure()
+      if (!canOrder()) return draw()
       const adult = $('#adult', root)
       if (adult && !adult.checked) throw Error('Confirm age before placing this order.')
-      const { ref } = await api('place', {
+      const { ref, session } = await api('place', {
         table: t.table,
         cart: state.cart,
         key: state.key,
-        expected: sum(),
+        expected: cartTotal,
         adult: !!adult?.checked,
+      }).catch(error => {
+        if (error.status === 409) {
+          const reload = document.createElement('button')
+          reload.className = 'text'
+          reload.textContent = 'Refresh balance and availability'
+          reload.onclick = () => location.reload()
+          button.replaceWith(reload)
+        }
+        throw error
       })
+      if (!ref) throw Error('Check your order history before retrying.')
       storage.removeItem(key)
       storage.removeItem(key + '-filter')
+      if (!admin && session) return openGuest(session, 'receipt', ref)
       location.replace(url((admin ? 'admin/orders/' : 'receipt/') + '?ref=' + ref))
     })
   }
-  function draw() {
+  function draw(changed) {
+    measure()
     if (mode !== 'menu') {
       root.innerHTML = `<section class="panel">${basket(mode === 'review')}${admin && mode === 'basket' ? '<button class="text" data-edit>Back to menu</button>' : ''}</section>`
-      if (mode === 'review' && count()) checkout()
+      if (mode === 'review' && quantity) checkout()
     } else {
       const q = norm(params.q)
       const products = menu.filter(
@@ -131,10 +158,19 @@ export function shop(s, t, root, mode = 'menu') {
           (params.unit === 'All servings' || p.unit.startsWith(params.unit)) &&
           norm(p.name + ' ' + p.unit + ' ' + p.category).includes(q),
       )
-      $('#grid', root).innerHTML =
+      // Keep the bottle artwork mounted when just the quantity or credit changed.
+      if (changed) {
+        for (const card of $$('#grid [data-product]', root)) {
+          const p = byId.get(card.dataset.product)
+          const locked = exceeds(p)
+          if (p.id !== changed && locked === card.classList.contains('over-credit')) continue
+          card.classList.toggle('over-credit', locked)
+          $('.step', card).outerHTML = step(p)
+        }
+      } else $('#grid', root).innerHTML =
         products
           .map(
-            (p) => `<article class="product">
+            (p) => `<article data-product="${p.id}" class="product${exceeds(p) ? ' over-credit' : ''}">
      <div class="shelf" style="--tone:#${p.paper}">${art(p)}</div>
      <div class="caption"><small>${p.unit}</small><h3>${h(p.name)}</h3>
      <div class="between"><strong>${money(p.price)}</strong>${step(p)}</div></div></article>`,
@@ -143,20 +179,20 @@ export function shop(s, t, root, mode = 'menu') {
       $('#result', root).textContent =
         products.length +
         (products.length === 1 ? ' option' : ' options') +
-        (!blocked && products.some((p) => p.price > available - sum())
-          ? ' · Dimmed items exceed your remaining credit.'
+        (!blocked && products.some(exceeds)
+          ? ' · Locked items exceed your remaining credit.'
           : '')
       $('#side', root).innerHTML = basket(false)
-      $('#dock', root).hidden = !count()
+      $('#dock', root).hidden = !quantity
       $('#dock', root).innerHTML =
-        `<button class="btn" data-basket>${icon('basket')}Basket (${count()}) <b>${money(sum())}</b></button>`
+        `<button class="btn" data-basket>${icon('basket')}Basket (${quantity}) <b>${money(cartTotal)}</b></button>`
       $('#clear', root).hidden = !params.q && params.type === 'All drinks' && params.unit === 'All servings'
     }
   }
   function filters() {
-    root.innerHTML = `${blocked ? `<p class="warning">${blocked}</p>` : ''}<section class="filters"><div class="between"><h2>Drinks menu</h2><div class="actions">${search('Search drinks')}<select id="serving" aria-label="Serving size">${['All servings', 'Bottle', 'Shot', 'Dash'].map((v) => `<option>${v}</option>`).join('')}</select></div></div>
+    root.innerHTML = `${blocked ? `<p class="warning">${h(blocked)}</p>` : ''}<section class="filters"><div class="between"><h2>Drinks menu</h2><div class="actions">${search('Search drinks')}<select id="serving" aria-label="Serving size">${['All servings', 'Bottle', 'Shot', 'Dash'].map((v) => `<option>${v}</option>`).join('')}</select></div></div>
    <div class="chips">${['All drinks', ...categories].map((c) => `<button data-filter="${c}" aria-pressed="${params.type === c}">${c}</button>`).join('')}</div></section>
-   <div class="layout"><div><div class="result"><span id="result"></span><button id="clear">Clear filters</button></div><div class="grid" id="grid"></div><p class="fine">${fine} ${hint}</p></div>
+   <div class="layout"><div><div class="result"><span id="result"></span> ${admin ? '' : '<button type="button" data-refresh>Refresh balance</button>'}<button id="clear">Clear filters</button></div><div class="grid" id="grid"></div><p class="fine">${fine} ${hint}</p></div>
    <aside class="panel" id="side"></aside></div><div id="dock"></div>`
     $('#search', root).value = params.q
     $('#serving', root).value = params.unit
@@ -187,7 +223,7 @@ export function shop(s, t, root, mode = 'menu') {
     draw()
   }
   function switchTo(next) {
-    if (!admin) return go(next + '/')
+    if (!admin) return openGuest(s, next)
     mode = next
     if (mode === 'menu') filters()
     draw()
@@ -195,19 +231,20 @@ export function shop(s, t, root, mode = 'menu') {
   }
   root.onclick = (e) => {
     const b = e.target.closest('button')
-    if (!b) return
+    if (!b || b.disabled) return
+    if (b.hasAttribute('data-refresh')) return location.reload()
     if (b.hasAttribute('data-edit')) return switchTo(admin ? 'menu' : 'basket')
     if (b.hasAttribute('data-basket')) return switchTo('basket')
-    if (b.hasAttribute('data-next') && mode !== 'review') return switchTo('review')
+    if (b.hasAttribute('data-next') && mode !== 'review') return canOrder() && switchTo('review')
     const fromSide = b.closest('#side')
     const id = b.dataset.less || b.dataset.add
-    if (!id) return
+    if (!id || !byId.has(id) || (b.dataset.add && !canAdd(byId.get(id)))) return
     const qty = (state.cart[id] || 0) + (b.dataset.less ? -1 : 1)
     if (qty > 0) state.cart[id] = qty
     else delete state.cart[id]
     delete state.key
     storage.setItem(key, JSON.stringify(state))
-    draw()
+    draw(id)
     const focus = $(`[data-${b.dataset.less && qty ? 'less' : 'add'}="${id}"]`, fromSide || root)
     focus?.focus({ preventScroll: true })
   }
@@ -219,6 +256,7 @@ export function shop(s, t, root, mode = 'menu') {
   draw()
 }
 export function init(s) {
+  const query = new URL(location.href).searchParams
   const t = s.tables[0],
     plan = {...packages[t.plan],credit:t.credit ?? packages[t.plan].credit},
     available = balance(t, s.orders)

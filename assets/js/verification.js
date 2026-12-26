@@ -1,4 +1,4 @@
-import { turnstileSiteKey } from './config.js'
+import { turnstileSiteKey } from './config.js?v=advance1'
 let loading
 function load() {
   if (window.turnstile) return Promise.resolve(window.turnstile)
@@ -21,6 +21,10 @@ function load() {
     document.head.append(script)
   })
 }
+// Warm up the library only. Every submission still requires its own fresh proof.
+document.addEventListener('focusin', e => {
+  if (e.target.id === 'code' || e.target.closest('[data-add], [data-next]')) load().catch(() => {})
+})
 export async function verify(action) {
   const service=await load()
   const d=document.createElement('dialog')

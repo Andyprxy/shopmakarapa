@@ -1,5 +1,5 @@
-import {deskAlerts} from './desk-alerts.js'
-import { api, demo } from './connection.js'
+import {deskAlerts} from './desk-alerts.js?v=advance1'
+import { api, demo } from './connection.js?v=advance1'
 import {
   page,
   app,
@@ -17,12 +17,12 @@ import {
   norm,
   search,
   toast,
-} from './ui.js'
-import { packages, event, clock, money, stages } from './config.js'
-import { totals, bottles, categories } from './catalogue.js'
-import { balance } from './model.js'
-import { art } from './art.js'
-import { orderLines, activity, shop } from './guest.js'
+} from './ui.js?v=advance1'
+import { packages, event, clock, money, stages } from './config.js?v=advance1'
+import { totals, bottles, categories, menu } from './catalogue.js?v=advance1'
+import { balance } from './model.js?v=advance1'
+import { art } from './art.js?v=advance1'
+import { orderLines, activity, shop } from './guest.js?v=advance1'
 let area = page.split('/')[1]
 const views = { overview: 'Overview', orders: 'Orders', tables: 'VIP tables', products: 'Product totals' }
 const sum = (rows, fn) => rows.reduce((a, x) => a + fn(x), 0)
@@ -126,6 +126,7 @@ export function init(s) {
   })
   window.addEventListener('popstate', () => route(new URL(location.href), false))
   function render() {
+    const data = area === 'overview' ? chartData(s.orders) : null
     const all = s.orders,
       valid = all.filter((o) => o.status !== 'Cancelled'),
       products = totals(all)
@@ -150,7 +151,6 @@ export function init(s) {
       const allocated=sum(owners,t=>t.credit ?? packages[t.plan].credit)
       const used=sum(valid,o=>o.total), unused=owners.length-new Set(valid.map(o=>o.table)).size
       const shipped=valid.length-pending
-      const data=chartData(all)
   const kpis = [
     ['tables', 'Allocated credit', money(allocated), owners.length + ' VIP tables', 'admin/tables/'],
     ['graph', 'Total spent', money(used), 'Across ' + (owners.length - unused) + ' tables', 'admin/tables/'],
@@ -168,7 +168,7 @@ export function init(s) {
     <div class="overview-grid">
       <section class="panel spend">
         <div class="panelhead"><h2>Credit spending</h2>
-        <div class="event-time">${icon('time', 16)} Event time <b>${clock(data.eventTime)}</b></div></div>
+        <div class="event-time">${icon('time', 16)} SAST <b>${clock(data.eventTime)}</b></div></div>
         <div id="chart"></div>
       </section>
       <section class="panel rings"><div class="panelhead"><h2>Event progress</h2></div>
@@ -261,7 +261,7 @@ ${valid.flatMap(o=>o.lines.map(l=>({o,l}))).slice(0,4).map(({o,l})=>`<button cla
     }
     $('#pending').textContent=open.length
     $('#body').innerHTML = html
-    if(area==='overview')bindChart(chartData(all))
+    if(data)bindChart(data)
   }
   const alerts = deskAlerts(s.orders, toast)
   const reload = $('#reload')
@@ -272,10 +272,10 @@ ${valid.flatMap(o=>o.lines.map(l=>({o,l}))).slice(0,4).map(({o,l})=>`<button cla
     $('#body').inert = !!pending
     $('#stale').hidden = !stale
   }
-  function refresh() {
+  function refresh(snapshot) {
     if (pending) return pending
     $('#sync').textContent = 'Loading…'
-    pending = api('session').then(next => {
+    pending = (snapshot ? Promise.resolve(snapshot) : api('session')).then(next => {
       if (!next.signed) return go('admin/')
       alerts.update(next.orders)
       s = next
@@ -291,7 +291,7 @@ ${valid.flatMap(o=>o.lines.map(l=>({o,l}))).slice(0,4).map(({o,l})=>`<button cla
     lock()
     return pending
   }
-  reload.onclick = refresh
+  reload.onclick = () => refresh()
   function showOrder(ref) {
     const o = s.orders.find((o) => o.ref === ref)
     if (!o) return
@@ -311,9 +311,9 @@ ${valid.flatMap(o=>o.lines.map(l=>({o,l}))).slice(0,4).map(({o,l})=>`<button cla
     }
     if (i >= 3) return
     async function change(data) {
-      await api('update', { ref, ...data })
+      const {session} = await api('update', { ref, ...data })
       d.close()
-      await refresh()
+      await refresh(session)
       if (data.status === 'Preparing') showOrder(ref)
       else toast(o.ref + ' · ' + data.status)
     }
@@ -340,7 +340,7 @@ ${valid.flatMap(o=>o.lines.map(l=>({o,l}))).slice(0,4).map(({o,l})=>`<button cla
   function showTable(t) {
     const d =
       modal(`<div class="eyebrow">VIP ${t.table} · ${packages[t.plan].seats} seats</div><h2>${h(t.name)}</h2><p>${h(t.email)}</p><div class="between total">Available credit <b>${money(balance(t, s.orders))}</b></div>
-   <button id="place" class="btn" ${s.closed || t.paused || !balance(t, s.orders) ? 'disabled' : ''}>Place order</button>
+   <button id="place" class="btn" ${s.closed || t.paused || balance(t, s.orders) < Math.min(...menu.map(p => p.price)) ? 'disabled' : ''}>Place order</button>
    ${link('admin/orders/?table=' + t.table, 'View orders', 'text')}<button class="text" id="pause">${t.paused ? 'Resume' : 'Pause'} table service</button>`)
     if (stale || pending) {
       $('#pause', d).disabled = $('#place', d).disabled = true
@@ -348,9 +348,9 @@ ${valid.flatMap(o=>o.lines.map(l=>({o,l}))).slice(0,4).map(({o,l})=>`<button cla
     }
     const pause = $('#pause', d)
     pause.onclick = busy(pause, async () => {
-      await api('pause', { table: t.table, paused: !t.paused })
+      const {session} = await api('pause', { table: t.table, paused: !t.paused })
       d.close()
-      await refresh()
+      await refresh(session)
     })
     $('#place', d).onclick = () => {
       d.close()
@@ -369,13 +369,13 @@ ${valid.flatMap(o=>o.lines.map(l=>({o,l}))).slice(0,4).map(({o,l})=>`<button cla
   $('#toggle').onclick = () => {
     const enabled = !s.enabled
     const d = modal(
-      `<h2>${enabled ? 'Enable' : 'Pause'} new orders?</h2><p>Existing orders and collections remain available.${demo ? '' : ' Guests can only order on 28 December, SAST.'}</p><button class="btn" id="ok">Confirm</button>`,
+      `<h2>${enabled ? 'Enable' : 'Pause'} new orders?</h2><p>Existing orders and collections remain available.${enabled ? ' Guests can order immediately until you pause orders.' : ''}</p><button class="btn" id="ok">Confirm</button>`,
     )
     const ok = $('#ok', d)
     ok.onclick = busy(ok, async () => {
-      await api('toggle', { enabled })
+      const {session} = await api('toggle', { enabled })
       d.close()
-      await refresh()
+      await refresh(session)
     })
   }
   alerts.sync(true)
@@ -385,12 +385,13 @@ ${valid.flatMap(o=>o.lines.map(l=>({o,l}))).slice(0,4).map(({o,l})=>`<button cla
 function chartData(orders){
  const day=Date.parse(event.date+'T00:00:00+02:00'),hour=3600000
  const entries=orders.flatMap(o=>[{time:o.at,value:o.total},...(o.status==='Cancelled'?[{time:o.events.at(-1).at,value:-o.total}]:[])]).sort((a,b)=>a.time-b.time)
- const last=entries.at(-1)?.time ?? day+10*hour
- const eventTime=demo?Math.max(day+19*hour,last):Math.max(day,Math.min(Date.now(),day+24*hour-1),last)
- const start=Math.min(day+10*hour,entries[0]?.time??eventTime,eventTime-1)
+ const last=entries.at(-1)?.time ?? 0
+ const eventTime=demo?Math.max(day+19*hour,last):Math.max(Date.now(),last)
+ const start=Math.min(entries[0]?.time ?? eventTime,eventTime-hour)
+ const stride=Math.max(hour,Math.ceil((eventTime-start)/24))
  const series=[]
  let i=0,used=0
- for(let time=start;;time=Math.min(time+hour,eventTime)){
+ for(let time=start;;time=Math.min(time+stride,eventTime)){
   while(i<entries.length && entries[i].time<=time)used+=entries[i++].value
   series.push({time,used})
   if(time===eventTime)break
@@ -402,7 +403,11 @@ function bindChart(data) {
   const start = series[0].time
   const totals = series.map((p) => p.used)
   const high = Math.max(400, Math.ceil(Math.max(...totals) / 4000) * 4000)
-  const label = (i) => clock(series[i].time)
+  const label = (i) => {
+    const at = series[i].time
+    const day = new Date(at + 7200000).toISOString().slice(5,10)
+    return (data.eventTime - start > 86400000 ? day.slice(3)+'/'+day.slice(0,2)+' ' : '') + clock(at)
+  }
   const points = series.map(({ time, used }) => [
     (100 * (time - start)) / (data.eventTime - start),
     100 - (used * 100) / high,

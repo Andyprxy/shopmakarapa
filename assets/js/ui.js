@@ -1,5 +1,8 @@
-export const page = document.body.dataset.page,
-  admin = page.startsWith('admin')
+export let page = document.body.dataset.page
+export function setPage(next) {
+  document.body.dataset.page = page = next
+}
+export const admin = page.startsWith('admin')
 export const root = new URL('../../', import.meta.url)
 const scope = 'makarapa:' + window.mode + ':' + root.pathname + ':'
 export const storage = {

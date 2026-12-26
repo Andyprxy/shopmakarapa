@@ -1,5 +1,5 @@
-import {verify} from './verification.js'
-import {webhooks} from './config.js'
+import {verify} from './verification.js?v=advance1'
+import {webhooks} from './config.js?v=advance1'
 export const staff = document.body.dataset.page.startsWith('admin')
 export const demo=false
 export const demoData=async()=>null
@@ -27,17 +27,20 @@ export async function api(action,data={}){
     if(result.status===401) sessionStorage.removeItem(key)
     throw Object.assign(Error(result.error||'Check the VIP connection.'),{status:result.status||response.status})
   }
-  if (read && (typeof result.signed !== 'boolean' || result.unchanged ||
-    (result.signed && (!Array.isArray(result.orders) || !Array.isArray(result.tables) ||
-      !result.tables.length || (!staff && result.tables.length !== 1) ||
-      !result.orders.every(o => /^MD-[0-9]{4,}$/.test(o.ref) && Array.isArray(o.lines) &&
-        result.tables.some(t => t.table === o.table)))))) {
-    throw Error('Incomplete register. Refresh data.')
-  }
+  if (read || result.session) validateSession(read ? result : result.session)
   if(action==='login'){
     if(!result.token) throw Error('Login did not return a session.')
     sessionStorage.setItem(key,result.token)
   }
   if(action==='logout'||(read&&!result.signed)) sessionStorage.removeItem(key)
   return result
+}
+function validateSession(result) {
+  if (typeof result.signed !== 'boolean' || result.unchanged ||
+    (result.signed && (!Array.isArray(result.orders) || !Array.isArray(result.tables) ||
+      !result.tables.length || (!staff && result.tables.length !== 1) ||
+      !result.orders.every(o => /^MD-[0-9]{4,}$/.test(o.ref) && Array.isArray(o.lines) &&
+        result.tables.some(t => t.table === o.table))))) {
+    throw Error('Incomplete register. Refresh data.')
+  }
 }
