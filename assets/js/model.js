@@ -11,7 +11,7 @@ export function service(enabled, now, preview = false) {
       : 'Ordering is paused. Please check back shortly.'
 }
 export const balance = (table, orders) =>
-  packages[table.plan].credit -
+  (table.credit ?? packages[table.plan].credit) -
   orders.filter((o) => o.table === table.table && o.status !== 'Cancelled').reduce((s, o) => s + o.total, 0)
 export function getLines(cart) {
   requireThat(

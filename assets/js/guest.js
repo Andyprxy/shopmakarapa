@@ -63,8 +63,8 @@ export function shop(s, t, root, mode = 'menu') {
     s.closed ||
     (t.paused
       ? 'Service paused for this table. Please visit the VIP desk.'
-      : !packages[t.plan].credit
-        ? 'Your seating package has no drinks credit.'
+      : !(t.credit ?? packages[t.plan].credit)
+        ? 'Your table has no drinks credit.'
         : '')
   const available = balance(t, s.orders)
   const lines = () => (Object.keys(state.cart).length ? getLines(state.cart) : [])
@@ -221,8 +221,11 @@ export function shop(s, t, root, mode = 'menu') {
 }
 export function init(s) {
   const t = s.tables[0],
-    plan = packages[t.plan],
+    plan = {...packages[t.plan],credit:t.credit ?? packages[t.plan].credit},
     available = balance(t, s.orders)
+  const meter = `<div class="credit"><span>Prepaid credit available</span><strong>${money(available)}</strong>
+    <progress aria-label="Credit remaining" max="${plan.credit||1}" value="${available}"></progress>
+    <small>${money(plan.credit-available)} used of ${money(plan.credit)}</small></div>`
   const active =
     page === 'history' || page === 'receipt' ? 'history' : page === 'account' ? 'account' : 'menu'
   const nav = (to, id, label) => link(to + '/', icon(id, 18) + label, active === to ? 'selected' : '')
@@ -232,7 +235,7 @@ export function init(s) {
   <main class="${page === 'menu' ? 'wrap' : 'narrow'}" id="main"></main>`
     const main = $('#main')
     if (page === 'menu') {
-      main.innerHTML = `<section class="hero"><div><div class="eyebrow">${icon('crown', 18)}VIP ${t.table} &nbsp; / &nbsp; ${plan.seats} seats</div><h1>VIP BAR MENU</h1><p>${event.dateLabel} &nbsp; · &nbsp; Click &amp; collect</p></div><div class="credit"><span>Prepaid credit available</span><strong>${money(available)}</strong><small>of ${money(plan.credit)} included</small></div></section>
+      main.innerHTML = `<section class="hero"><div><div class="eyebrow">${icon('crown', 18)}VIP ${t.table} &nbsp; / &nbsp; ${plan.seats} seats</div><h1>VIP BAR MENU</h1><p>${event.dateLabel} &nbsp; · &nbsp; Click &amp; collect</p></div>${meter}</section>
     ${live ? link('receipt/?ref=' + live.ref, icon('ticket') + live.ref + ' is ready for collection ' + icon('next'), 'ready') : ''}<div id="shop"></div>`
       shop(s, t, $('#shop'))
     } else if (page === 'basket' || page === 'review') {
@@ -240,13 +243,13 @@ export function init(s) {
       shop(s, t, $('#shop'), page)
     } else if (page === 'account') {
       main.innerHTML = `<h1>My account</h1><section class="panel"><div class="eyebrow">${icon('crown')}VIP ${t.table} / ${plan.seats} seats</div><h2>${h(t.name)}</h2><p>${h(t.email)}</p>
-   <div class="summary"><div class="between">Package price paid <b>${money(plan.ticket)}</b></div><div class="between">Included drinks credit <b>${money(plan.credit)}</b></div><div class="between">Used <b>${money(plan.credit - available)}</b></div><div class="between total">Remaining <b>${money(available)}</b></div></div>
+   ${meter}<div class="summary"><div class="between">Package price paid <b>${money(plan.ticket)}</b></div><div class="between">Included drinks credit <b>${money(plan.credit)}</b></div><div class="between">Used <b>${money(plan.credit - available)}</b></div><div class="between total">Remaining <b>${money(available)}</b></div></div>
    <p>${event.dateLabel} · ${event.venue}</p><small>${hint}</small>${link('history/', 'View my orders', 'btn')}<button class="text" data-exit>${icon('exit')}Sign out</button></section>`
     } else if (page === 'receipt') {
       const o = s.orders.find((o) => o.ref === query.get('ref'))
       main.innerHTML =
         link('history/', icon('back') + ' My orders', 'text') +
-        receipt(o, t) +
+        receipt(o, t) + meter +
         link('menu/', 'Back to menu', 'btn')
       if ($('#email'))
         $('#email').onclick = () => {
@@ -255,7 +258,7 @@ export function init(s) {
         }
     } else {
       main.innerHTML =
-        `<h1>My orders</h1><p>VIP ${t.table} · ${money(available)} credit available</p>` +
+        `<h1>My orders</h1>${meter}<p>VIP ${t.table} · ${money(available)} credit available</p>` +
         (s.orders
           .map((o) =>
             link(

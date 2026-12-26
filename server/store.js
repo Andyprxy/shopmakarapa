@@ -31,13 +31,15 @@ export function open(path, preview = false) {
       throw e
     }
   }
+  if (!db.prepare("PRAGMA table_info(guests)").all().some(c => c.name === 'credit'))
+    db.exec("ALTER TABLE guests ADD COLUMN credit INTEGER CHECK (credit >= 0)")
   const add = (t) =>
-    sql('INSERT INTO guests(id,name,email,plan,hash) VALUES(?,?,?,?,?)').run(
+    sql('INSERT INTO guests(id,name,email,plan,hash,credit) VALUES(?,?,?,?,?,?)').run(
       t.table,
       t.name,
       t.email,
       t.plan,
-      digest(t.code),
+      digest(t.code), t.credit ?? null,
     )
   tx(() => {
     const existing = sql('SELECT * FROM settings').get()
@@ -59,7 +61,7 @@ export function open(path, preview = false) {
   })
   const guests = (id) =>
     sql(
-      'SELECT id AS "table",name,email,plan,paused FROM guests' +
+      'SELECT id AS "table",name,email,plan,paused,credit FROM guests' +
         (id ? ' WHERE id=?' : '') +
         ' ORDER BY id',
     ).all(...(id ? [id] : []))

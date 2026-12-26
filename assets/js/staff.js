@@ -5,7 +5,7 @@ import {
   $,
   $$,
   h,
-  brand,
+  url,
   link,
   icon,
   go,
@@ -68,12 +68,17 @@ export function init(s) {
   document.body.className = 'management'
   const query = new URL(location.href).searchParams
   const find = (id) => s.tables.find((t) => t.table === id)
-  app.innerHTML = `<aside class="rail">${brand('admin/overview/')}<div class="eyebrow">Management</div><nav>${Object.entries(
-    views,
-  )
-    .map(([id, name]) => link('admin/' + id + '/', icon(id, 19) + name, id === area ? 'selected' : ''))
-    .join('')}</nav><button class="signout" data-exit>${icon('exit', 18)} Sign out</button></aside>
- <main class="desk">
+  app.innerHTML = `<header class="adminbar"><div>
+    <a class="logotype" href="${url('admin/overview/')}"><img src="${url('assets/brand/mark.svg')}" alt="MD"><span>Makarapa Day<small>VIP ADMIN</small></span></a>
+    <nav aria-label="Admin">${Object.entries(views)
+      .map(
+        ([key, title]) =>
+          `<a href="${url('admin/' + key + '/')}" ${area === key ? 'aria-current="page"' : ''}>${icon(key, 19)} ${title} ${key === 'orders' ? '<span id="pending">' + 0 + '</span>' : ''}</a>`,
+      )
+      .join('')}</nav>
+    <a class="guestlink" href="${url('')}">Guest view ${icon('up', 17)}</a>
+  <button data-exit>Sign out</button></div></header>
+<main class="desk">
  <header class="between"><div><small>MAKARAPA DAY &nbsp; / &nbsp; 28 DEC 2026</small><h1>${views[area]}</h1></div>
  <div class="actions">${demo ? '<span class="mode">Test mode</span>' : ''}<span id="state"></span><button class="outline" id="toggle"></button></div></header>
  <div id="alerts"></div>
@@ -110,44 +115,58 @@ export function init(s) {
         : '')
     let html = ''
     if (area === 'overview') {
-      const metrics = [
-        ['Open orders', open.length, 'orders', ready.length + ' ready for collection'],
+      const owners=s.tables, orders=all, pending=open.length
+      const allocated=sum(owners,t=>t.credit ?? packages[t.plan].credit)
+      const used=sum(valid,o=>o.total), unused=owners.length-new Set(valid.map(o=>o.table)).size
+      const shipped=valid.length-pending
+      const data=chartData(all)
+  const kpis = [
+    ['tables', 'Allocated credit', money(allocated), owners.length + ' VIP tables', 'admin/tables/'],
+    ['graph', 'Total spent', money(used), 'Across ' + (owners.length - unused) + ' tables', 'admin/tables/'],
+    ['tables', 'Balance left', money(allocated - used), unused + ' unused tables', 'admin/tables/'],
+    [
+      'orders',
+      'Open orders',
+      pending,
+      ready.length + ' ready for collection',
+      'admin/orders/',
+    ],
+  ]
+  html = `
+    <div class="metrics">${kpis.map(([ic, title, v, detail, to]) => link(to, `<div><span>${title}</span><strong>${v}</strong><small>${detail}</small></div><i>${icon(ic, 21)}</i>`, 'panel kpi')).join('')}</div>
+    <div class="overview-grid">
+      <section class="panel spend">
+        <div class="panelhead"><h2>Credit spending</h2>
+        <div class="event-time">${icon('time', 16)} Event time <b>${clock(data.eventTime)}</b></div></div>
+        <div id="chart"></div>
+      </section>
+      <section class="panel rings"><div class="panelhead"><h2>Event progress</h2></div>
+      ${[
+        [used, allocated, 'Credit used', money(used) + ' of ' + money(allocated), '#2166df'],
         [
-          'Bottles ordered',
-          sum(valid, (o) => bottles(o.lines)),
-          'menu',
-          sum(valid, (o) => sum(o.lines, (l) => l.qty)) + ' total servings',
-        ],
-        [
-          'Credit used',
-          money(sum(valid, (o) => o.total)),
-          'tables',
-          valid.length + ' orders excluding cancellations',
-        ],
-        [
-          'Tables served',
-          new Set(valid.map((o) => o.table)).size + ' / ' + s.tables.length,
-          'user',
+          owners.length - unused,
+          owners.length,
           'Tables with orders',
+          owners.length - unused + ' of ' + owners.length + ' tables',
+          '#049e88',
+        ],
+        [
+          shipped,
+          shipped + pending,
+          'Orders collected',
+          shipped + ' of ' + (shipped + pending) + ' orders',
+          '#8a61d7',
         ],
       ]
-      const max = products[0].qty || 1
-      html = `<div class="metrics">${metrics.map(([label, value, id, note]) => `<section><div class="between">${label}${icon(id, 20)}</div><strong>${value}</strong><small>${note}</small></section>`).join('')}</div>
-   <section><div class="sectionTitle"><h2>Recent orders</h2>${link('admin/orders/', 'View all ' + icon('arrow', 16))}</div>${orderTable(all.slice(0, 6))}</section>
-   <div class="split"><section><div class="sectionTitle"><h2>Most ordered</h2>${link('admin/products/', 'All products ' + icon('arrow', 16))}</div>
-   ${
-     max && products[0].qty
-       ? products
-           .slice(0, 5)
-           .filter((p) => p.qty)
-           .map(
-             (p) =>
-               `<div class="ranking">${art(p)}<div><b>${h(p.name)}</b><small>${p.unit}</small><progress max="${max}" value="${p.qty}"></progress></div><strong>${p.qty}</strong></div>`,
-           )
-           .join('')
-       : empty('No drinks ordered', '', 'menu')
-   }</section>
-   <section><div class="sectionTitle"><h2>Ready to collect</h2><b>${ready.length}</b></div>${ready.length ? ready.map((o) => `<button class="pickup" data-order="${o.ref}"><b>${o.ref}</b>VIP ${o.table}<span>${clock(o.events.at(-1).at)}</span>${icon('next', 16)}</button>`).join('') : empty('No collections waiting', '', 'ticket')}</section></div>`
+        .map(([n, max, title, sub, color]) => {
+          const pc = max ? (n * 100) / max : 0
+          return `<div class="ringrow"><div class="ring" style="--value:${pc}%;--hue:${color}"><b>${Math.round(pc)}%</b></div><div><b>${title}</b><small>${sub}</small></div></div>`
+        })
+        .join('')}</section>
+<section class="panel"><div class="panelhead"><h2>Open orders</h2>${link('admin/orders/','View orders '+icon('next',16))}</div>
+${open.slice(0,4).map(o=>`<button class="recent" data-order="${o.ref}"><span class="avatar">${h(find(o.table).name[0])}</span><span><b>${h(find(o.table).name)}</b><small>VIP ${o.table} · ${o.ref} · ${clock(o.at)}</small></span>${status(o.status)}<b>${money(o.total)}</b>${icon('next',16)}</button>`).join('')||'<p class="empty">All orders processed.</p>'}</section>
+<section class="panel alerts"><div class="panelhead"><h2>Recently ordered</h2>${link('admin/products/','View totals '+icon('next',16))}</div>
+${valid.flatMap(o=>o.lines.map(l=>({o,l}))).slice(0,4).map(({o,l})=>`<button class="recent" data-order="${o.ref}">${art(products.find(p=>p.id===l.id))}<span><b>${l.qty} × ${h(l.name)}</b><small>${l.unit} · ${o.ref} · ${clock(o.at)}</small></span><strong>VIP ${o.table}</strong></button>`).join('')||'<p class="empty">No items ordered yet.</p>'}</section></div>`
     } else if (area === 'products') {
       const rows = products.filter(
         (p) =>
@@ -198,7 +217,7 @@ export function init(s) {
    ${table(
      ['Table', 'Guest', 'Seats', 'Credit', 'Used', 'Remaining', 'Service', ''],
      rows.map((t) => {
-       const p = packages[t.plan],
+       const p = {...packages[t.plan],credit:t.credit ?? packages[t.plan].credit},
          left = balance(t, all)
        return `<tr data-table="${t.table}"><td><button class="ref">VIP ${t.table}</button></td><td>${h(t.name)}</td><td>${p.seats}</td><td>${money(p.credit)}</td><td>${money(p.credit - left)}</td><td><b>${money(left)}</b></td><td>${t.paused ? 'Paused' : p.credit ? 'Enabled' : 'Seating only'}</td><td>${icon('next', 16)}</td></tr>`
      }),
@@ -206,10 +225,12 @@ export function init(s) {
       $('#export').onclick = () =>
         exportRows(
           ['Table', 'Guest', 'Package', 'Prepaid ZAR', 'Remaining ZAR'],
-          rows.map((t) => ['VIP ' + t.table, t.name, t.plan, packages[t.plan].credit, balance(t, all)]),
+          rows.map((t) => ['VIP ' + t.table, t.name, t.plan, t.credit ?? packages[t.plan].credit, balance(t, all)]),
         )
     }
+    $('#pending').textContent=open.length
     $('#body').innerHTML = html
+    if(area==='overview')bindChart(chartData(all))
   }
   async function refresh() {
     const next = await api('session')
@@ -301,3 +322,57 @@ export function init(s) {
   listen(refresh)
   if (query.has('ref')) showOrder(query.get('ref'))
 }
+
+function chartData(orders){
+ const day=Date.parse(event.date+'T00:00:00+02:00'),hour=3600000
+ const entries=orders.flatMap(o=>[{time:o.at,value:o.total},...(o.status==='Cancelled'?[{time:o.events.at(-1).at,value:-o.total}]:[])]).sort((a,b)=>a.time-b.time)
+ const last=entries.at(-1)?.time ?? day+10*hour
+ const eventTime=demo?Math.max(day+19*hour,last):Math.max(day,Math.min(Date.now(),day+24*hour-1),last)
+ const start=Math.min(day+10*hour,entries[0]?.time??eventTime,eventTime-1)
+ const series=[]
+ let i=0,used=0
+ for(let time=start;;time=Math.min(time+hour,eventTime)){
+  while(i<entries.length && entries[i].time<=time)used+=entries[i++].value
+  series.push({time,used})
+  if(time===eventTime)break
+ }
+ return {eventTime,series}
+}
+function bindChart(data) {
+  const series = data.series
+  const start = series[0].time
+  const totals = series.map((p) => p.used)
+  const high = Math.max(400, Math.ceil(Math.max(...totals) / 4000) * 4000)
+  const label = (i) => clock(series[i].time)
+  const points = series.map(({ time, used }) => [
+    (100 * (time - start)) / (data.eventTime - start),
+    100 - (used * 100) / high,
+  ])
+  const n = series.length - 1
+  const tick = (i) => {
+    if (i === n || i === 0) return true
+    return i % 2 === 0 && points[i][0] < 87
+  }
+  const trace = points.map(([x, y]) => x + ',' + y).join(' ')
+  const moneyShort = (v) => (v >= 1000 ? 'R' + v / 1000 + 'k' : money(v))
+  $('#chart').innerHTML =
+    `<div class="chart-summary"><b>${money(totals[n])}</b><span>Cumulative spend</span></div>
+    <div class="plot">
+    ${[0, 1, 2, 3, 4].map((i) => `<div class="tick" style="bottom:${25 * i}%"><span>${moneyShort((high * i) / 4)}</span></div>`).join('')}
+    <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
+      <defs><linearGradient x1="0" x2="0" y1="0" y2="1" id="blue"><stop stop-color="#307bea" stop-opacity=".27"/><stop offset="1" stop-color="#b6dbfc" stop-opacity=".08"/></linearGradient></defs>
+      <polygon points="0,100 ${trace} 100,100" fill="url(#blue)"/>
+      <polyline points="${trace}" fill="none" stroke="#1e68dd" stroke-width="3" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+    </svg>
+    ${points
+      .map(
+        (
+          [x, y],
+          i,
+        ) => `<button class="point" style="left:${x}%;top:${y}%" aria-label="${label(i)} · ${money(totals[i])}"><span>${label(i)} · ${money(totals[i])}</span></button>
+      ${!tick(i) ? '' : `<small class="xlab ${i !== n && (i % 4 || x > 77) ? 'skip' : ''}" style="left:${x}%">${label(i)}</small>`}`,
+      )
+      .join('')}
+    </div>`
+}
+

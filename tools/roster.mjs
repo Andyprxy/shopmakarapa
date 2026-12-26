@@ -16,6 +16,7 @@ export function parse(text) {
     .split(sep)
     .findIndex((label) => label.trim().toLowerCase() === 'table')
   requireThat(offset >= 0, 'Missing Table header.')
+  const creditIndex = lines[start].replaceAll('"','').split(sep).findIndex(v=>v.trim().toLowerCase()==='table credit')
   const rows = [],
     seen = new Set()
   for (const [i, line] of lines.slice(start + 1).entries()) {
@@ -33,6 +34,10 @@ export function parse(text) {
     }
     let [table, name, email, plan, test] = fields.slice(offset).map((v) => v.trim())
     if (![table, name, email, plan, test].some(Boolean)) continue
+    const amount = fields[creditIndex]?.trim() || ''
+    requireThat(!amount || /^(?:[0-9]+|[0-9]{1,3}(?:[, \u00a0\u202f][0-9]{3})+)$/.test(amount), 'Table credit must be a non-negative whole rand amount for table '+table)
+    const credit = amount ? Number(amount.replace(/[,\s]/g,'')) : null
+    requireThat(credit===null || Number.isSafeInteger(credit),'Invalid table credit.')
     const error =
       'Check row ' +
       (start + i + 2) +
@@ -54,7 +59,7 @@ export function parse(text) {
     table = String(+table).padStart(3, '0')
     requireThat(!seen.has(table), error)
     seen.add(table)
-    rows.push({ table, name, email, plan, code: randomBytes(10).toString('hex').toUpperCase() })
+    rows.push({ table, name, email, plan, credit, code: randomBytes(10).toString('hex').toUpperCase() })
   }
   requireThat(rows.length, 'No guests found.')
   return rows

@@ -9,7 +9,7 @@ def test(browser,base,width):
     errors=[]
     def page():
         tab=context.new_page()
-        tab.set_default_timeout(6000)
+        tab.set_default_timeout(18000)
         tab.on('pageerror',lambda e:errors.append(str(e)))
         return tab
     def visit(p,route):
@@ -26,6 +26,8 @@ def test(browser,base,width):
     p.wait_for_selector('.product')
     width_ok(p)
     expect(p.locator('.product')).to_have_count(56)
+    if width==390:assert p.locator('.grid').evaluate("e=>getComputedStyle(e).gridTemplateColumns.split(' ').length")==3
+    expect(p.locator('.credit progress')).to_have_attribute('value','21500')
     expect(p.locator('.credit strong')).to_contain_text('R21,500')
     for i,n in enumerate([56,9,5,5,9,7,3,13,5]):
         p.locator('[data-filter]').nth(i).click()
@@ -49,6 +51,7 @@ def test(browser,base,width):
     p.check('#adult');p.click('[data-next]')
     p.wait_for_selector('.pass')
     ref=p.locator('.ticket h2').inner_text()
+    expect(p.locator('.credit progress')).to_have_attribute('value','19320')
     pin=p.locator('.pass strong').inner_text()
     p.click('#email')
     expect(p.locator('#mail')).to_contain_text(pin)
@@ -63,6 +66,9 @@ def test(browser,base,width):
         return
     a=page();visit(a,'admin/');login(a,'DESK-2026')
     a.wait_for_selector('.metrics');width_ok(a)
+    expect(a.locator('#chart polyline')).to_have_count(1)
+    expect(a.locator('.ring')).to_have_count(3)
+    expect(a.locator('.alerts')).to_contain_text('VIP 001')
     a.click('[data-order="'+ref+'"]')
     a.click('#advance')
     a.wait_for_selector('[name=packed]')

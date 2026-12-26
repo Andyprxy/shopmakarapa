@@ -239,3 +239,16 @@ test('live HTTP refuses test assets, cross-origin actions, forged staff role and
   await post('logout', {}, headers)
   assert.deepEqual(await (await post('session', {}, headers)).json(), { signed: false })
 })
+test('table credit replaces package credit, reaches zero and is restored once', t=>{
+  const rows=parse('Table,Guest,Email,Package,Test code,Table credit\n011,Guest A,a@sample.co.za,VIP6,,"2,180"\n012,Guest B,b@sample.co.za,VIP10,,0')
+  const s=fixture(t)
+  rows.forEach(s.add)
+  const a=s.guests('011')[0]
+  assert.equal(balance(a,[]),2180)
+  assert.equal(balance(s.guests('012')[0],[]),0)
+  const {ref}=s.call('011','place',req())
+  assert.equal(balance(a,s.orders()),0)
+  assert.throws(()=>s.call('011','place',req()),/credit/)
+  s.manage(ref,'Cancelled',{reason:'test'})
+  assert.equal(balance(a,s.orders()),2180)
+})

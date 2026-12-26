@@ -37,13 +37,13 @@ The 56 orderable servings follow all eight sections on page 1 of the supplied 20
 
 Use the enclosed `Makarapa-VIP.xlsx` workbook. Keep the working copy, exports, receipts and live access codes private. The workbook contains public test credentials only.
 
-1. In **VIPs**, replace B7:E16 with the table number, full name, verified email and package. Use a different table number for every reservation. Clear the entire **Test code** column below its heading and remove unused sample rows. To add more tables, extend the validation and formulas and expand the duplicate check. Check every row against **Rates**. The app validates package IDs against its own fixed rate card.
-2. Save the VIPs sheet alone as UTF-8 CSV with a comma or semicolon separator. Keep row 6 headings. Alternatively, supply the four columns shown below, with the optional fifth field empty. A roster with test email domains, old test codes, repeated table IDs or an unknown package will fail. Codes are generated with secure randomness during import.
-3. Provision once on the live host with the command in the next section. Import uses only guest fields. It never trusts calculated credit, used amounts or prices from the workbook. Editing this workbook after import does not change access or spending rights. Make roster corrections before opening the event.
+1. In **VIPs**, replace B7:E16 with the table number, full name, verified email and package. Use a different table number for every reservation. In column L (**Table credit**), enter the agreed prepaid amount for that table in whole rand. A blank uses the package default. An explicit 0 means no available credit. A custom amount takes priority over the package, including for a seating-only package. Review calculated credit in H and remaining credit in J. The guest’s gold bar tracks the remaining percentage after each order. Clear the entire **Test code** column below its heading and remove unused sample rows. To add more tables, extend the validation and formulas and expand the duplicate check. Check every row against **Rates**. The app validates package IDs against its own fixed rate card.
+2. Save the VIPs sheet alone as UTF-8 CSV with a comma or semicolon separator. Keep row 6 headings. Alternatively, supply the columns shown below, keeping Test code empty. A roster with test email domains, old test codes, repeated table IDs or an unknown package will fail. Codes are generated with secure randomness during import.
+3. Provision once on the live host with the command in the next section. Import uses guest fields and the optional Table credit amount. It never trusts calculated credit, used amounts or prices from the workbook. Editing this workbook after import does not change access or spending rights. Make roster corrections before opening the event.
 4. Deliver each owner’s unique **MD-** code privately. Store the access file in a restricted, encrypted location. Never upload it to the shared reporting sheet. The credential in the database is a hash. A collection code proves possession of a particular order and cannot open the guest portal.
 
 ```csv
-Table,Guest,Email,Package,Test code
+Table,Guest,Email,Package,Test code,Table credit
 ```
 
 ## Deploy the live application
@@ -87,7 +87,7 @@ For example, job `MD-0001-Confirmed` carries a short-lived lease and a Resend pa
 
 ### Spreadsheet reporting
 
-Convert a clean, private copy of the workbook to a native Google spreadsheet and retain the exact sheet names and headers. Share only with authorised operators and the connected account. For a report-only copy, remove roster names, emails and test codes, keeping table numbers and package IDs. Ensure Orders and Lines each have sufficient grid rows for the event, for example 10,006 and 30,006 respectively. The register calculates spending for up to 10,000 orders. Extend the formula ranges before exceeding that count.
+Convert a clean, private copy of the workbook to a native Google spreadsheet and retain the exact sheet names and headers. Share only with authorised operators and the connected account. For a report-only copy, remove roster names, emails and test codes, keeping table numbers, package IDs and Table credit values. Ensure Orders and Lines each have sufficient grid rows for the event, for example 10,006 and 30,006 respectively. The register calculates spending for up to 10,000 orders. Extend the formula ranges before exceeding that count.
 
 The reporting workflow posts a RAW values batch to fixed ranges starting at **Orders!B7**, **Lines!B7** and **Products!B7**. It replaces the report for this one event without appending duplicate rows. Do not sort or manually insert rows into those output ranges. Use a new, clean workbook for any separate rehearsal or database. Blank orders and lines are omitted when the database has no orders. No private access codes, pickup codes, guest names or email addresses are transmitted by this report. The single request carries the entire report, so monitor request size and quota if volume grows. The SQLite record remains authoritative through an email or Sheets outage.
 

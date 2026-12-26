@@ -46,7 +46,7 @@ export function seed() {
   ]
   carts.forEach((cart, i) => {
     const t = samples[1 + (i % 7)],
-      at = now - (9 - i) * 360000
+      at = now - (8 - i) * 3000000
     const o = place(
       t,
       orders,
