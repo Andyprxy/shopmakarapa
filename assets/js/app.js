@@ -1,6 +1,9 @@
-import { page, setPage, admin, url, go, app, h, $, brand, link, icon, busy, storage } from './ui.js?v=advance1'
-import { demo, demoData, api } from './connection.js?v=advance1'
-import { event } from './config.js?v=advance1'
+import { page, setPage, admin, url, go, app, h, $, brand, link, icon, busy, storage } from './ui.js?v=credit1'
+import { demo, demoData, api } from './connection.js?v=credit1'
+import { event } from './config.js?v=credit1'
+// Load the role's UI while the sign-in webhook is working. A full POST result
+// is already the first snapshot. Older token-only responses get one immediate GET.
+const loadView = () => admin ? import('./staff.js?v=credit1') : import('./guest.js?v=credit1')
 async function access() {
   const demoInfo = await demoData(),
     help = page === 'verify'
@@ -40,11 +43,11 @@ async function access() {
     e.currentTarget.innerHTML = icon(code.type === 'password' ? 'eye' : 'hide')
   }
   $('form').onsubmit = busy($('[type=submit]'), async () => {
-    const {session} = await api('login', { code: code.value })
-    await start(session)
+    const [{session}, view] = await Promise.all([api('login', { code: code.value }), loadView()])
+    await start(session, view)
   })
 }
-async function start(initial) {
+async function start(initial, view) {
   try {
     if (page === 'verify') return await access()
     const opening = page === 'admin' || !page || page === 'vip'
@@ -57,7 +60,7 @@ async function start(initial) {
       setPage(destination)
       document.title = (admin ? 'Overview' : 'Menu') + ' · Makarapa Day VIP'
     }
-    const mod = admin ? await import('./staff.js?v=advance1') : await import('./guest.js?v=advance1')
+    const mod = view || await loadView()
     await mod.init(s)
     document.addEventListener('click', async (e) => {
       if (!e.target.closest('[data-exit]')) return

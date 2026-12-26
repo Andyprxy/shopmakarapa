@@ -1,5 +1,5 @@
-import { event, packages, stages, money, escapeHTML as h } from './config.js?v=advance1'
-import { byId } from './catalogue.js?v=advance1'
+import { event, packages, stages, money, escapeHTML as h } from './config.js?v=credit1'
+import { byId } from './catalogue.js?v=credit1'
 export function requireThat(test, msg = 'Invalid request.', status = 400) {
   if (!test) throw Object.assign(new Error(msg), { status })
 }

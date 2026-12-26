@@ -1,5 +1,6 @@
-import {deskAlerts} from './desk-alerts.js?v=advance1'
-import { api, demo } from './connection.js?v=advance1'
+import { creditMeter } from './credit.js?v=credit1'
+import {deskAlerts} from './desk-alerts.js?v=credit1'
+import { api, demo } from './connection.js?v=credit1'
 import {
   page,
   app,
@@ -17,13 +18,13 @@ import {
   norm,
   search,
   toast,
-} from './ui.js?v=advance1'
-import { packages, event, clock, money, stages } from './config.js?v=advance1'
-import { totals, bottles, categories, menu } from './catalogue.js?v=advance1'
-import { balance } from './model.js?v=advance1'
-import { art } from './art.js?v=advance1'
-import { orderLines, activity, shop } from './guest.js?v=advance1'
-let area = page.split('/')[1]
+} from './ui.js?v=credit1'
+import { packages, event, clock, money, stages } from './config.js?v=credit1'
+import { totals, bottles, categories, menu } from './catalogue.js?v=credit1'
+import { balance } from './model.js?v=credit1'
+import { art } from './art.js?v=credit1'
+import { orderLines, activity, shop } from './guest.js?v=credit1'
+let area
 const views = { overview: 'Overview', orders: 'Orders', tables: 'VIP tables', products: 'Product totals' }
 const sum = (rows, fn) => rows.reduce((a, x) => a + fn(x), 0)
 function exportRows(header, rows) {
@@ -65,6 +66,7 @@ const orderTable = (rows) =>
     ),
   )
 export function init(s) {
+  area = page.split('/')[1]
   document.body.className = 'management'
   let query = new URL(location.href).searchParams
   const find = (id) => s.tables.find((t) => t.table === id)
@@ -355,7 +357,10 @@ ${valid.flatMap(o=>o.lines.map(l=>({o,l}))).slice(0,4).map(({o,l})=>`<button cla
     $('#place', d).onclick = () => {
       d.close()
       const shopDialog = modal(
-        `<h2>VIP ${t.table} · ${money(balance(t, s.orders))} available</h2><div id="staffShop"></div>`,
+        `<h2>VIP ${t.table} · Desk order</h2>
+        <div class="checkout-meter">${creditMeter()}</div>
+        <span class="sr-credit" role="status" aria-atomic="true" data-credit-live></span>
+        <div id="staffShop"></div>`,
       )
       shopDialog.className = 'wide'
       shop(s, t, $('#staffShop', shopDialog))

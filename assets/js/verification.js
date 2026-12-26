@@ -1,4 +1,4 @@
-import { turnstileSiteKey } from './config.js?v=advance1'
+import { turnstileSiteKey } from './config.js?v=credit1'
 let loading
 function load() {
   if (window.turnstile) return Promise.resolve(window.turnstile)

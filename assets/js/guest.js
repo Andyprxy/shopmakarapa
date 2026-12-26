@@ -1,4 +1,5 @@
-import { api, demo } from './connection.js?v=advance1'
+import { creditMeter, updateCredit } from './credit.js?v=credit1'
+import { api, demo } from './connection.js?v=credit1'
 import {
   page, setPage,
   admin,
@@ -16,23 +17,79 @@ import {
   status,
   storage,
   norm,
-  search,
-} from './ui.js?v=advance1'
-import { packages, event, clock, money, stages } from './config.js?v=advance1'
-import { menu, categories, byId } from './catalogue.js?v=advance1'
-import { balance, getLines, message } from './model.js?v=advance1'
-import { art } from './art.js?v=advance1'
+  search, toast,
+} from './ui.js?v=credit1'
+import { packages, event, clock, money, stages } from './config.js?v=credit1'
+import { menu, categories, byId } from './catalogue.js?v=credit1'
+import { balance, getLines, message } from './model.js?v=credit1'
+import { art } from './art.js?v=credit1'
 const cheapest = Math.min(...menu.map(p => p.price))
-function openGuest(s, next, ref) {
-  if (ref) history.replaceState(null, '', url('receipt/?ref=' + encodeURIComponent(ref)))
-  else history.pushState(null, '', url(next + '/'))
-  setPage(next)
-  document.title = next[0].toUpperCase() + next.slice(1) + ' · Makarapa Day VIP'
-  init(s)
-  scrollTo(0, 0)
+// One in-memory view per signed-in guest. The login POST already includes it.
+// Never persist order details or collection codes in history or web storage.
+const guestPages = {
+  menu: 'Menu', basket: 'Basket', review: 'Review order', history: 'My orders',
+  receipt: 'Receipt', account: 'My account',
 }
-// Back/forward navigation always rechecks the current session and available credit.
-if (!admin) window.addEventListener('popstate', () => location.reload())
+let session, loaded, refreshing, placing = false
+function remember(next) {
+  session = next
+  loaded = Date.now()
+}
+
+function navigate(target, push) {
+  const name = Object.keys(guestPages).find(key => url(key + '/') === target.origin + target.pathname)
+  if (!name) return false
+  if (push) history.pushState(null, '', target.href)
+  setPage(name)
+  document.title = guestPages[name] + ' · Makarapa Day VIP'
+  renderGuest(session)
+  if (push) scrollTo(0, 0)
+  // Recheck an older snapshot only on navigation, never on a timer or quantity edit.
+  if (Date.now() - loaded >= 60000) refreshGuest()
+  return true
+}
+
+async function refreshGuest() {
+  if (refreshing || placing) return
+  const previous = session
+  refreshing = true
+  try {
+    const next = await api('session')
+    if (session !== previous || placing) return
+    if (!next.signed || next.tables[0].table !== previous.tables[0].table) {
+      location.replace(url(''))
+      return
+    }
+    remember(next)
+    const checkout = page === 'review' || page === 'basket'
+    const changed = previous.enabled !== next.enabled || previous.closed !== next.closed ||
+      JSON.stringify(previous.tables) !== JSON.stringify(next.tables) ||
+      balance(previous.tables[0], previous.orders) !== balance(next.tables[0], next.orders)
+    if (changed || (!checkout && JSON.stringify(previous.orders) !== JSON.stringify(next.orders)))
+      renderGuest(next)
+    if (changed && checkout) toast('Table details changed. Please review your basket.')
+  } catch (err) {
+    if (err.status === 401) location.replace(url(''))
+    else toast('Refresh failed. Showing the last loaded balance.')
+  } finally {
+    refreshing = false
+  }
+}
+
+export function init(initial) {
+  remember(initial)
+  renderGuest(initial)
+  document.addEventListener('click', e => {
+    const a = e.target.closest('a[href]')
+    if (!a || a.target || a.hasAttribute('download') || e.defaultPrevented ||
+        e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
+    if (placing || navigate(new URL(a.href), true)) e.preventDefault()
+  })
+  window.addEventListener('popstate', () => {
+    if (placing) return
+    if (!navigate(new URL(location.href), false)) location.reload()
+  })
+}
 const fine = 'Prices include VAT. Shots are 25 ml. Mixers are charged separately.'
 const hint = 'Alcohol is for guests aged 18 and over. Please drink responsibly.'
 export function orderLines(lines) {
@@ -64,6 +121,7 @@ function receipt(o, t) {
  <div class="between total"><b>${o.status === 'Cancelled' ? 'Credit returned' : 'Prepaid total'}</b><b>${money(o.total)}</b></div><small>${o.by} · VAT included · No payment due</small></div>`
 }
 export function shop(s, t, root, mode = 'menu') {
+  const scope = admin ? root.closest('dialog') : app
   const key = (admin ? 'staff-' : 'vip-') + t.table
   const state = JSON.parse(storage.getItem(key) || 'null') || { cart: {} }
   const available = balance(t, s.orders)
@@ -122,7 +180,10 @@ export function shop(s, t, root, mode = 'menu') {
       if (!canOrder()) return draw()
       const adult = $('#adult', root)
       if (adult && !adult.checked) throw Error('Confirm age before placing this order.')
-      const { ref, session } = await api('place', {
+      const edit = $('[data-edit]', root)
+      if (edit) edit.disabled = true
+      placing = true
+      const { ref, session: updated } = await api('place', {
         table: t.table,
         cart: state.cart,
         key: state.key,
@@ -137,11 +198,22 @@ export function shop(s, t, root, mode = 'menu') {
           button.replaceWith(reload)
         }
         throw error
+      }).finally(() => {
+        placing = false
+        if (edit) edit.disabled = false
+        if (!admin && location.pathname !== new URL(url('review/')).pathname)
+          history.replaceState(null, '', url('review/'))
       })
       if (!ref) throw Error('Check your order history before retrying.')
       storage.removeItem(key)
       storage.removeItem(key + '-filter')
-      if (!admin && session) return openGuest(session, 'receipt', ref)
+      if (!admin && updated) {
+        remember(updated)
+        history.replaceState(null, '', url('receipt/?ref=' + encodeURIComponent(ref)))
+        navigate(new URL(location.href), false)
+        scrollTo(0, 0)
+        return
+      }
       location.replace(url((admin ? 'admin/orders/' : 'receipt/') + '?ref=' + ref))
     })
   }
@@ -182,18 +254,22 @@ export function shop(s, t, root, mode = 'menu') {
         (!blocked && products.some(exceeds)
           ? ' · Locked items exceed your remaining credit.'
           : '')
-      $('#side', root).innerHTML = basket(false)
-      $('#dock', root).hidden = !quantity
-      $('#dock', root).innerHTML =
-        `<button class="btn" data-basket>${icon('basket')}Basket (${quantity}) <b>${money(cartTotal)}</b></button>`
+      $('#sideBody', root).innerHTML = basket(false)
+      const dock = $('#dock', root)
+      dock.classList.toggle('with-items', quantity > 0)
+      const button = $('[data-basket]', dock)
+      button.disabled = !quantity
+      button.innerHTML = icon('basket') + 'Basket (' + quantity + ') <b>' + money(cartTotal) + '</b>'
       $('#clear', root).hidden = !params.q && params.type === 'All drinks' && params.unit === 'All servings'
     }
+    updateCredit(scope, t, available, cartTotal)
   }
   function filters() {
     root.innerHTML = `${blocked ? `<p class="warning">${h(blocked)}</p>` : ''}<section class="filters"><div class="between"><h2>Drinks menu</h2><div class="actions">${search('Search drinks')}<select id="serving" aria-label="Serving size">${['All servings', 'Bottle', 'Shot', 'Dash'].map((v) => `<option>${v}</option>`).join('')}</select></div></div>
    <div class="chips">${['All drinks', ...categories].map((c) => `<button data-filter="${c}" aria-pressed="${params.type === c}">${c}</button>`).join('')}</div></section>
    <div class="layout"><div><div class="result"><span id="result"></span> ${admin ? '' : '<button type="button" data-refresh>Refresh balance</button>'}<button id="clear">Clear filters</button></div><div class="grid" id="grid"></div><p class="fine">${fine} ${hint}</p></div>
-   <aside class="panel" id="side"></aside></div><div id="dock"></div>`
+   <aside class="panel" id="side">${creditMeter(true)}<div id="sideBody"></div></aside></div>
+   <div id="dock">${creditMeter(true)}<button class="btn" data-basket></button></div>`
     $('#search', root).value = params.q
     $('#serving', root).value = params.unit
     $('#search', root).oninput = (e) => {
@@ -223,7 +299,7 @@ export function shop(s, t, root, mode = 'menu') {
     draw()
   }
   function switchTo(next) {
-    if (!admin) return openGuest(s, next)
+    if (!admin) return navigate(new URL(url(next + '/')), true)
     mode = next
     if (mode === 'menu') filters()
     draw()
@@ -231,7 +307,7 @@ export function shop(s, t, root, mode = 'menu') {
   }
   root.onclick = (e) => {
     const b = e.target.closest('button')
-    if (!b || b.disabled) return
+    if (!b || b.disabled || placing) return
     if (b.hasAttribute('data-refresh')) return location.reload()
     if (b.hasAttribute('data-edit')) return switchTo(admin ? 'menu' : 'basket')
     if (b.hasAttribute('data-basket')) return switchTo('basket')
@@ -247,6 +323,9 @@ export function shop(s, t, root, mode = 'menu') {
     draw(id)
     const focus = $(`[data-${b.dataset.less && qty ? 'less' : 'add'}="${id}"]`, fromSide || root)
     focus?.focus({ preventScroll: true })
+    // Leave room for the sliding basket when a guest taps near the bottom edge.
+    if (mode === 'menu' && b.dataset.add && quantity === 1 && $('#dock', root).offsetHeight)
+      focus?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
   if (mode === 'menu') {
     filters()
@@ -255,14 +334,12 @@ export function shop(s, t, root, mode = 'menu') {
   }
   draw()
 }
-export function init(s) {
+function renderGuest(s) {
   const query = new URL(location.href).searchParams
   const t = s.tables[0],
     plan = {...packages[t.plan],credit:t.credit ?? packages[t.plan].credit},
     available = balance(t, s.orders)
-  const meter = `<div class="credit"><span>Prepaid credit available</span><strong>${money(available)}</strong>
-    <progress aria-label="Credit remaining" max="${plan.credit||1}" value="${available}"></progress>
-    <small>${money(plan.credit-available)} used of ${money(plan.credit)}</small></div>`
+  const meter = creditMeter()
   const active =
     page === 'history' || page === 'receipt' ? 'history' : page === 'account' ? 'account' : 'menu'
   const nav = (to, id, label) => link(to + '/', icon(id, 18) + label, active === to ? 'selected' : '')
@@ -271,16 +348,17 @@ export function init(s) {
     app.innerHTML = `<header class="top"><div class="wrap between">${brand()}<nav>${nav('menu', 'menu', 'Menu')}${nav('history', 'orders', 'My orders')}${nav('account', 'user', 'Account')}</nav>${link('account/', `<span class="avatar">${h(t.name[0])}</span><span>VIP ${t.table}<small>${demo ? 'Test mode' : plan.seats + ' seats'}</small></span>`, 'person')}</div></header>
   <main class="${page === 'menu' ? 'wrap' : 'narrow'}" id="main"></main>`
     const main = $('#main')
+    main.insertAdjacentHTML('afterend','<span class="sr-credit" role="status" aria-atomic="true" data-credit-live></span>')
     if (page === 'menu') {
       main.innerHTML = `<section class="hero"><div><div class="eyebrow">${icon('crown', 18)}VIP ${t.table} &nbsp; / &nbsp; ${plan.seats} seats</div><h1>VIP BAR MENU</h1><p>${event.dateLabel} &nbsp; · &nbsp; Click &amp; collect</p></div>${meter}</section>
     ${live ? link('receipt/?ref=' + live.ref, icon('ticket') + live.ref + ' is ready for collection ' + icon('next'), 'ready') : ''}<div id="shop"></div>`
       shop(s, t, $('#shop'))
     } else if (page === 'basket' || page === 'review') {
-      main.innerHTML = link('menu/', icon('back') + ' Back to menu', 'text') + '<div id="shop"></div>'
+      main.innerHTML = link('menu/', icon('back') + ' Back to menu', 'text') + '<div class="checkout-meter">' + meter + '</div><div id="shop"></div>'
       shop(s, t, $('#shop'), page)
     } else if (page === 'account') {
       main.innerHTML = `<h1>My account</h1><section class="panel"><div class="eyebrow">${icon('crown')}VIP ${t.table} / ${plan.seats} seats</div><h2>${h(t.name)}</h2><p>${h(t.email)}</p>
-   ${meter}<div class="summary"><div class="between">Package price paid <b>${money(plan.ticket)}</b></div><div class="between">Included drinks credit <b>${money(plan.credit)}</b></div><div class="between">Used <b>${money(plan.credit - available)}</b></div><div class="between total">Remaining <b>${money(available)}</b></div></div>
+   ${meter}<div class="summary"><div class="between">Package price paid <b>${money(plan.ticket)}</b></div><div class="between">Included drinks credit <b>${money(plan.credit)}</b></div><div class="between">Used <b>${money(plan.credit - available)}</b></div><div class="between total">Prepaid balance <b>${money(available)}</b></div></div>
    <p>${event.dateLabel} · ${event.venue}</p><small>${hint}</small>${link('history/', 'View my orders', 'btn')}<button class="text" data-exit>${icon('exit')}Sign out</button></section>`
     } else if (page === 'receipt') {
       const o = s.orders.find((o) => o.ref === query.get('ref'))
@@ -295,7 +373,7 @@ export function init(s) {
         }
     } else {
       main.innerHTML =
-        `<h1>My orders</h1>${meter}<p>VIP ${t.table} · ${money(available)} credit available</p>` +
+        `<h1>My orders</h1>${meter}<p>VIP ${t.table} · ${money(available)} prepaid balance</p>` +
         (s.orders
           .map((o) =>
             link(
@@ -312,6 +390,10 @@ export function init(s) {
   if (page === 'product') return location.replace(url('menu/'))
   content()
   if (['history','receipt','account'].includes(page)) {
+    const saved = JSON.parse(storage.getItem('vip-' + t.table) || 'null')?.cart
+    const total = saved && Object.keys(saved).length
+      ? getLines(saved).reduce((n, item) => n + item.price * item.qty, 0) : 0
+    updateCredit(app, t, available, total)
     const button = document.createElement('button')
     button.className = 'text'
     button.textContent = 'Refresh data'

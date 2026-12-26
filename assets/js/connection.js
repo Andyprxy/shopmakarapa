@@ -1,5 +1,5 @@
-import {verify} from './verification.js?v=advance1'
-import {webhooks} from './config.js?v=advance1'
+import {verify} from './verification.js?v=credit1'
+import {webhooks} from './config.js?v=credit1'
 export const staff = document.body.dataset.page.startsWith('admin')
 export const demo=false
 export const demoData=async()=>null
