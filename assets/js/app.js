@@ -47,6 +47,7 @@ async function access() {
 async function start() {
   try {
     if (page === 'verify') return await access()
+    if (page === 'admin' && sessionStorage.getItem('md26-web-desk')) return location.replace(url('admin/overview/'))
     const s = await api('session')
     if (!s.signed)
       return page && page !== 'admin' ? location.replace(url(admin ? 'admin/' : '')) : await access()

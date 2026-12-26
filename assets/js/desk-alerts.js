@@ -50,7 +50,7 @@ export function deskAlerts(orders, toast) {
   label()
   return {
     sync(ok) {
-      status.textContent = ok ? 'Live' : 'Reconnecting…'
+      status.textContent = ok ? 'Loaded ' + new Date().toLocaleTimeString('en-GB', {timeZone:'Africa/Johannesburg'}) : 'Offline'
       status.classList.toggle('offline', !ok)
     },
     update(next) {

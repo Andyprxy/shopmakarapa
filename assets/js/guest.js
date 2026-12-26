@@ -15,7 +15,6 @@ import {
   empty,
   busy,
   status,
-  listen,
   storage,
   norm,
   search,
@@ -274,26 +273,11 @@ export function init(s) {
   }
   if (page === 'product') return location.replace(url('menu/'))
   content()
-  listen(async () => {
-    const fresh = await api('session')
-    if (!fresh.signed || fresh.tables[0].table !== t.table) return location.reload()
-    if (fresh === s) return
-    if (JSON.stringify(fresh) !== JSON.stringify(s)) {
-      if (
-        ['history', 'receipt', 'account'].includes(page) ||
-        fresh.closed !== s.closed ||
-        fresh.tables[0].paused !== t.paused ||
-        balance(t, fresh.orders) !== available
-      )
-        return location.reload()
-      if (
-        fresh.orders.some(
-          (o) =>
-            o.status === 'Ready' && !s.orders.some((old) => old.ref === o.ref && old.status === 'Ready'),
-        )
-      )
-        return location.reload()
-      Object.assign(s, fresh)
-    }
-  })
+  if (['history','receipt','account'].includes(page)) {
+    const button = document.createElement('button')
+    button.className = 'text'
+    button.textContent = 'Refresh data'
+    button.onclick = () => location.reload()
+    $('#main').prepend(button)
+  }
 }

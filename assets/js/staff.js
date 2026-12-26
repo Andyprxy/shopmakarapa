@@ -14,7 +14,6 @@ import {
   empty,
   busy,
   status,
-  listen,
   norm,
   search,
   toast,
@@ -24,7 +23,7 @@ import { totals, bottles, categories } from './catalogue.js'
 import { balance } from './model.js'
 import { art } from './art.js'
 import { orderLines, activity, shop } from './guest.js'
-const area = page.split('/')[1]
+let area = page.split('/')[1]
 const views = { overview: 'Overview', orders: 'Orders', tables: 'VIP tables', products: 'Product totals' }
 const sum = (rows, fn) => rows.reduce((a, x) => a + fn(x), 0)
 function exportRows(header, rows) {
@@ -67,7 +66,7 @@ const orderTable = (rows) =>
   )
 export function init(s) {
   document.body.className = 'management'
-  const query = new URL(location.href).searchParams
+  let query = new URL(location.href).searchParams
   const find = (id) => s.tables.find((t) => t.table === id)
   app.innerHTML = `<header class="adminbar"><div>
     <a class="logotype" href="${url('admin/overview/')}"><img src="${url('assets/brand/mark.svg')}" alt="MD"><span>Makarapa Day<small>VIP ADMIN</small></span></a>
@@ -81,20 +80,51 @@ export function init(s) {
   <button data-exit>Sign out</button></div></header>
 <main class="desk">
  <header class="between"><div><small>MAKARAPA DAY &nbsp; / &nbsp; 28 DEC 2026</small><h1>${views[area]}</h1></div>
- <div class="actions">${demo ? '<span class="mode">Test mode</span>' : ''}<span class="monitor"><span id="sync" role="status">Live</span><button class="outline" type="button" id="sound" aria-pressed="false">Enable sound</button></span><span id="state"></span><button class="outline" id="toggle"></button></div></header>
- <div id="alerts"></div>
- ${
+ <div class="actions">${demo ? '<span class="mode">Test mode</span>' : ''}<span class="monitor"><span id="sync" role="status"></span><button class="outline" id="reload">Refresh data</button><button class="outline" type="button" id="sound" aria-pressed="false">Enable sound</button></span><span id="state"></span><button class="outline" id="toggle"></button></div></header>
+ <p class="warning" id="stale" hidden>Last loaded data · Read only until you refresh successfully.</p><div id="alerts"></div>
+ <div id="filters"></div>
+ <div id="body"></div><footer>Times in SAST · Refresh data to check for new orders</footer></main>`
+  function view() {
+    document.title = views[area] + ' · Makarapa Day VIP'
+    document.body.dataset.page = 'admin/' + area
+    $('.desk h1').textContent = views[area]
+    for (const a of $$('.adminbar nav a')) {
+      if (a.href === url('admin/' + area + '/')) a.setAttribute('aria-current','page')
+      else a.removeAttribute('aria-current')
+    }
+    $('#filters').innerHTML = ` ${
    area === 'overview'
      ? ''
      : `<div class="toolbar">${search(area === 'products' ? 'Search products' : area === 'orders' ? 'Order, guest or table' : 'Guest or table')}
  <select aria-label="Filter results" id="filter">${(area === 'products' ? ['All categories', ...categories] : area === 'orders' ? ['All orders', 'Open orders', ...stages] : ['All packages', ...Object.keys(packages)]).map((x) => `<option>${x}</option>`).join('')}</select>
  <button class="outline" id="export">${icon('download', 17)} CSV</button></div>`
  }
- <div id="body"></div><footer>Times in SAST · Checks every 3 seconds while visible</footer></main>`
-  if ($('#search')) {
-    $('#search').value = query.get('table') || ''
-    $('#search').oninput = $('#filter').onchange = render
+`
+    if ($('#search')) {
+      $('#search').value = query.get('table') || ''
+      $('#search').oninput = $('#filter').onchange = render
+    }
+    render()
+    if (query.has('ref')) showOrder(query.get('ref'))
   }
+  function route(target, push) {
+    const key = Object.keys(views).find(k => url('admin/'+k+'/') === target.origin + target.pathname)
+    if (!key) return false
+    for (const d of $$('dialog')) d.close()
+    if (push) history.pushState(null,'',target.href)
+    area = key
+    query = target.searchParams
+    view()
+    scrollTo(0,0)
+    return true
+  }
+  document.addEventListener('click', e => {
+    const a = e.target.closest('a[href]')
+    if (!a || a.target || a.hasAttribute('download') || e.defaultPrevented ||
+        e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
+    if (route(new URL(a.href), true)) e.preventDefault()
+  })
+  window.addEventListener('popstate', () => route(new URL(location.href), false))
   function render() {
     const all = s.orders,
       valid = all.filter((o) => o.status !== 'Cancelled'),
@@ -234,22 +264,34 @@ ${valid.flatMap(o=>o.lines.map(l=>({o,l}))).slice(0,4).map(({o,l})=>`<button cla
     if(area==='overview')bindChart(chartData(all))
   }
   const alerts = deskAlerts(s.orders, toast)
-  let reads = Promise.resolve()
-  function refresh() {
-    reads = reads.catch(() => {}).then(readDesk)
-    return reads
+  const reload = $('#reload')
+  let pending, stale = false
+  function lock() {
+    reload.disabled = !!pending
+    $('#toggle').disabled = !!pending || stale
+    $('#body').inert = !!pending
+    $('#stale').hidden = !stale
   }
-  async function readDesk() {
-    const next = await api('session')
-    if (!next.signed) return go('admin/')
-    alerts.sync(true)
-    if (next === s) return
-    if (JSON.stringify(next) !== JSON.stringify(s)) {
+  function refresh() {
+    if (pending) return pending
+    $('#sync').textContent = 'Loading…'
+    pending = api('session').then(next => {
+      if (!next.signed) return go('admin/')
       alerts.update(next.orders)
       s = next
+      stale = false
+      alerts.sync(true)
       render()
-    }
+    }).catch(error => {
+      stale = true
+      alerts.sync(false)
+      if (error.status === 401) go('admin/')
+      else toast('Refresh failed. Last loaded data shown.')
+    }).finally(() => { pending = null; lock() })
+    lock()
+    return pending
   }
+  reload.onclick = refresh
   function showOrder(ref) {
     const o = s.orders.find((o) => o.ref === ref)
     if (!o) return
@@ -263,6 +305,10 @@ ${valid.flatMap(o=>o.lines.map(l=>({o,l}))).slice(0,4).map(({o,l})=>`<button cla
    ${i === 1 ? `<p>Check each item as you pack it.</p>${o.lines.map((l) => `<label class="check"><input type="checkbox" name="packed" value="${l.id}">${l.qty} × ${h(l.name)} · ${l.unit}</label>`).join('')}` : ''}
    ${i === 2 ? `<label>Code on confirmation email<input id="pin" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="6 digits"></label>${o.lines.some((l) => l.alcohol) ? '<label class="check"><input type="checkbox" id="adult">I checked ID and verified the collector is 18+.</label>' : ''}` : ''}
    ${i < 3 ? `<button class="btn" id="advance">${['Start preparing', 'Mark ready', 'Confirm collection'][i]}</button><button class="text warn" id="cancel">Cancel and restore credit</button>` : ''}`)
+    if (stale || pending) {
+      for (const control of $$('button:not(.dismiss),input', d)) control.disabled = true
+      return
+    }
     if (i >= 3) return
     async function change(data) {
       await api('update', { ref, ...data })
@@ -296,6 +342,10 @@ ${valid.flatMap(o=>o.lines.map(l=>({o,l}))).slice(0,4).map(({o,l})=>`<button cla
       modal(`<div class="eyebrow">VIP ${t.table} · ${packages[t.plan].seats} seats</div><h2>${h(t.name)}</h2><p>${h(t.email)}</p><div class="between total">Available credit <b>${money(balance(t, s.orders))}</b></div>
    <button id="place" class="btn" ${s.closed || t.paused || !balance(t, s.orders) ? 'disabled' : ''}>Place order</button>
    ${link('admin/orders/?table=' + t.table, 'View orders', 'text')}<button class="text" id="pause">${t.paused ? 'Resume' : 'Pause'} table service</button>`)
+    if (stale || pending) {
+      $('#pause', d).disabled = $('#place', d).disabled = true
+      return
+    }
     const pause = $('#pause', d)
     pause.onclick = busy(pause, async () => {
       await api('pause', { table: t.table, paused: !t.paused })
@@ -328,9 +378,8 @@ ${valid.flatMap(o=>o.lines.map(l=>({o,l}))).slice(0,4).map(({o,l})=>`<button cla
       await refresh()
     })
   }
-  render()
-  listen(refresh, alerts.sync)
-  if (query.has('ref')) showOrder(query.get('ref'))
+  alerts.sync(true)
+  view()
 }
 
 function chartData(orders){
