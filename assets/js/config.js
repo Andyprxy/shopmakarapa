@@ -28,6 +28,7 @@ export const escapeHTML = (s) =>
     .replaceAll("'", '&#39;')
 
 export const webhooks = {
-  GET: 'https://engine.automania.cloud/webhook/makarapa-2026-session',
-  POST: 'https://engine.automania.cloud/webhook/makarapa-2026-action',
+  GET: '/api/session',
+  POST: '/api/action',
 }
+export const turnstileSiteKey = '0x4AAAAAAHCvmqxl8bSK79D7'
