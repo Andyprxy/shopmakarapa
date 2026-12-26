@@ -1,0 +1,80 @@
+{
+  "id": "md26OfflineTest1",
+  "name": "Makarapa Day 2026 | Offline validation test",
+  "nodes": [
+    {
+      "id": "276b9fcd-e607-421b-b149-1b334490db7b",
+      "name": "Manual test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [
+        0,
+        240
+      ]
+    },
+    {
+      "id": "01620edf-643f-4bed-9e04-8c09dcd02da6",
+      "name": "Supply fixtures",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return [{json:{jobs:[{\"id\":\"MD-0001-Confirmed\",\"lease\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"payload\":{\"from\":\"vip@example.test\",\"to\":[\"guest@example.test\"],\"subject\":\"Test confirmation\",\"text\":\"VIP 001\",\"html\":\"<p>VIP 001</p>\"}},{\"id\":\"MD-0001-Confirmed\",\"lease\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"payload\":{\"from\":\"vip@example.test\",\"to\":[\"guest@example.test\"],\"subject\":\"Test confirmation\",\"text\":\"VIP 001\",\"html\":\"<p>VIP 001</p>\"}},{\"id\":\"bad\",\"payload\":{}}]}}]"
+      },
+      "position": [
+        240,
+        240
+      ]
+    },
+    {
+      "id": "1b32c669-eb57-452d-b313-e8011f71b783",
+      "name": "Validate messages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const seen = new Set()\nreturn $input.first().json.jobs.map(job => {\n const p = job?.payload\n let verdict = 'accepted'\n if (!/^MD-[0-9]{4,}-(Confirmed|Ready|Cancelled)$/.test(job?.id) ||\n     !/^[a-f0-9]{64}$/.test(job?.lease) || !Array.isArray(p?.to) || p.to.length !== 1 ||\n     !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(p.to[0]) || !p.from || !p.subject || !p.html || !p.text)\n    verdict = 'rejected'\n else if (seen.has(job.id)) verdict = 'duplicate'\n else seen.add(job.id)\n return {json:{...job, verdict}, pairedItem:{item:0}}\n})\n.map(x=>({json:{id:x.json.id,verdict:x.json.verdict}}))"
+      },
+      "position": [
+        480,
+        240
+      ]
+    }
+  ],
+  "connections": {
+    "Manual test": {
+      "main": [
+        [
+          {
+            "node": "Supply fixtures",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supply fixtures": {
+      "main": [
+        [
+          {
+            "node": "Validate messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Johannesburg",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "executionTimeout": 60
+  },
+  "active": false,
+  "pinData": {},
+  "tags": []
+}

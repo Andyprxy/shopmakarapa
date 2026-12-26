@@ -1,46 +1,57 @@
-// Same-origin IndexedDB transactions serialize writes from the guest and VIP desk.
-// A browser tab remembers only the selected guest, never an access code.
-import { seed, run, migrateEventDay } from './preview.js'
-const scope = 'md:vip-demo:3:' + new URL('../../', import.meta.url).pathname
-const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel(scope) : null
-if (channel) channel.onmessage = () => dispatchEvent(new Event('vip-update'))
-let connection
-function open() {
-  return (connection ??= new Promise((resolve, reject) => {
-    const opening = indexedDB.open(scope, 1)
-    opening.onupgradeneeded = () => opening.result.createObjectStore('demo')
-    opening.onsuccess = () => resolve(opening.result)
-    opening.onerror = () => reject(opening.error)
-  }))
+export const staff = document.body.dataset.page.startsWith('admin')
+export const demo = window.mode === 'offline' || window.mode === 'test'
+export const demoData = async () => (demo ? import('./preview.js') : null)
+export async function api(action, data = {}) {
+  if (window.mode === 'offline') return offline(action, data)
+  if (!window.mode) throw Error('Site configuration unavailable. Reload the page.')
+  const res = await fetch('/api/' + action, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...data, staff }),
+    signal: AbortSignal.timeout(15000),
+  })
+  const body = await res.json()
+  if (!res.ok) throw Object.assign(Error(body.error || 'Please try again.'), { status: res.status })
+  return body
 }
-export async function request(action, payload) {
-  if (action === 'logout') return sessionStorage.removeItem(scope)
-  const db = await open()
-  const uid = Number(sessionStorage.getItem(scope))
-  const write = ['reset', 'manage', 'submit', 'basket'].includes(action)
+let connection
+async function offline(action, d) {
+  const { seed, simulate, staffCode, samples } = await demoData()
+  const key = 'md26-' + (staff ? 'desk' : 'guest')
+  if (action === 'logout') {
+    sessionStorage.removeItem(key)
+    return {}
+  }
+  if (action === 'login') {
+    const who = staff
+      ? d.code === staffCode && 'desk'
+      : samples.find((t) => t.code === d.code.trim().toUpperCase())?.table
+    if (!who) throw Error('Check your test code.')
+    sessionStorage.setItem(key, who)
+    return {}
+  }
+  const db = await (connection ??= new Promise((resolve, reject) => {
+    const r = indexedDB.open('md26-vip-rehearsal', 1)
+    r.onupgradeneeded = () => r.result.createObjectStore('state')
+    r.onsuccess = () => resolve(r.result)
+    r.onerror = () => reject(r.error)
+  }))
   return new Promise((resolve, reject) => {
-    // Read, validate, update and persist one snapshot before reporting success.
-    const tx = db.transaction('demo', 'readwrite')
-    const store = tx.objectStore('demo')
-    const load = store.get('event')
+    const tx = db.transaction('state', 'readwrite')
+    const store = tx.objectStore('state'),
+      read = store.get('event')
     let result, error
-    load.onsuccess = () => {
+    read.onsuccess = () => {
       try {
-        const event = action === 'reset' ? seed() : load.result || seed()
-        const migrated = migrateEventDay(event)
-        if (action !== 'reset') result = run(event, uid, action, payload)
-        if (!load.result || migrated || write) store.put(event, 'event')
+        const state = read.result || seed()
+        result = simulate(state, sessionStorage.getItem(key), staff, action, d)
+        if (!read.result || action !== 'session') store.put(state, 'event')
       } catch (e) {
         error = e
         tx.abort()
       }
     }
-    tx.oncomplete = () => {
-      if (action === 'login') sessionStorage.setItem(scope, result.uid)
-      if (action === 'reset') sessionStorage.removeItem(scope)
-      if (write) channel?.postMessage(action)
-      resolve(result)
-    }
+    tx.oncomplete = () => resolve(result)
     tx.onabort = () => reject(error || tx.error)
   })
 }

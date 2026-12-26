@@ -1,519 +1,295 @@
+import { api, demo } from './connection.js'
 import {
+  page,
+  admin,
   app,
-  storage,
   $,
   $$,
-  url,
   h,
-  link,
-  api,
-  icon,
-  money,
-  page,
   brand,
-  ref,
-  date,
-  clock,
+  link,
+  icon,
+  go,
+  url,
+  modal,
+  empty,
+  busy,
+  status,
+  listen,
+  storage,
   norm,
-  notify,
-  failure,
-  logout,
+  search,
+  toast,
 } from './ui.js'
+import { packages, event, clock, money, stages } from './config.js'
+import { menu, categories, byId } from './catalogue.js'
+import { balance, getLines, message } from './model.js'
 import { art } from './art.js'
-let data,
-  products,
-  cart,
-  user,
-  event,
-  total,
-  count,
-  projected,
-  open,
-  editing = 0,
-  polling = false
-const param = new URLSearchParams(location.search),
-  id = Number(param.get('id'))
-const name = (p) => (p.brand + ' ' + p.variant).trim()
-const current = { product: 'menu', review: 'basket', receipt: 'history' }[page] || page
-const tabs = [
-  ['vip', 'tab', 'My Tab'],
-  ['menu', 'menu', 'Menu'],
-  ['basket', 'basket', 'Basket'],
-  ['history', 'history', 'History'],
-]
-const filters = JSON.parse(storage.getItem('md-menu') || '{}')
-if (param.has('free'))
-  Object.assign(filters, { search: '', free: true, within: false, category: '', y: 0 })
-if (param.has('water'))
-  Object.assign(filters, { search: '', free: false, within: false, category: 'Water', y: 0 })
-function update(state) {
-  data = { ...data, ...state }
-  ;({ user, event } = data)
-  products = new Map(data.products.map((p) => [p.id, p]))
-  cart = data.basket.map((item) => ({ ...item, p: products.get(item.product) }))
-  count = cart.reduce((n, i) => n + i.qty, 0)
-  total = cart.reduce((n, i) => n + i.price * i.qty, 0)
-  projected = user.available - total
-  open = event[event.phase] === 'open' && user.service
+const query = new URL(location.href).searchParams
+const fine = 'Prices include VAT. Shots are 25 ml. Mixers are charged separately.'
+const hint = 'Alcohol is for guests aged 18 and over. Please drink responsibly.'
+export function orderLines(lines) {
+  return lines
+    .map(
+      (l) =>
+        `<div class="orderline">${art(byId.get(l.id))}<span>${l.qty} × ${h(l.name)}<small>${l.unit} · ${money(l.price)} each</small></span><b>${money(l.qty * l.price)}</b></div>`,
+    )
+    .join('')
 }
-function nav() {
-  return `<nav class="dock" aria-label="Guest navigation">${tabs.map(([to, i, label]) => `<a href="${url(to + '/')}" ${current === to ? 'aria-current="page"' : ''}>${icon(i, 23)}${label}${to === 'basket' ? `<b class="count" ${count ? '' : 'hidden'}>${count}</b>` : ''}</a>`).join('')}</nav>`
+export function activity(o) {
+  return `<div class="activity">${o.events.map((e) => `<div><i></i>${e.status} <small>${clock(e.at)}</small></div>`).join('')}</div>`
 }
-function tracker(compact = false) {
-  const { spent, allocation, available } = user
-  const percent = (n) => (allocation ? Math.min(100, Math.max(0, (n * 100) / allocation)) : 0)
-  const usage = percent(spent + total)
-  const warn =
-    projected < 0
-      ? 'Short by ' + money(-projected)
-      : !allocation
-        ? 'No allocation'
-        : usage >= 75
-          ? (usage >= 100 ? '100' : usage >= 90 ? '90' : '75') +
-            '% of tab ' +
-            (total ? 'projected' : 'used')
-          : ''
-  const bar = `<div class="bar" aria-hidden="true"><i style="width:${percent(spent)}%"></i><i style="width:${Math.min(100 - percent(spent), percent(total))}%"></i></div>`
-  return `<section class="tracker ${compact ? 'compact' : 'card'}" aria-label="Tab balance" aria-live="polite">
- ${compact ? '' : '<div class="metal-title">' + icon('tab', 19) + ' MY TAB</div>'}
- <div class="spread amount"><div><strong>${money(available)}</strong> <span>available</span></div>${compact ? link('basket/', icon('basket', 18) + ' ' + money(total)) : `<span class="tag">${event.phase === 'service' ? 'Event day' : 'Pre-orders'}</span>`}</div>
- ${bar}<div class="legend">
- <div><i></i>${compact ? 'Ordered' : 'Already ordered'} <b>${money(spent)}${compact ? '' : ' <small>of ' + money(allocation) + '</small>'}</b></div>
- <div><i></i>${compact ? 'Basket' : 'In basket'} <b>${money(total)}</b></div>
- <div><i></i>${compact ? 'Left after' : 'Left if you confirm'} <b>${money(projected)}</b></div>
- </div>
- ${warn ? '<div class="caution">' + warn + '</div>' : ''}
- ${!open ? '<div class="caution">' + (user.service ? 'Ordering ' + event[event.phase] : 'Table service paused') + ' · History and help are available</div>' : ''}
- </section>`
+function receipt(o, t) {
+  if (!o) return empty('Order unavailable', 'Check the order reference.', 'ticket')
+  const msg =
+    o.status === 'Collected'
+      ? 'Collected at the VIP bar.'
+      : o.status === 'Cancelled'
+        ? 'Credit restored. ' + o.reason
+        : (o.status === 'Ready' ? 'Your order is ready.' : 'Wait until your order is ready.') +
+          ' Present your confirmation email at the VIP bar. Bring ID for alcohol.'
+  return `<div class="ticket"><div class="between"><h2>${o.ref}</h2>${status(o.status)}</div><p>VIP ${t.table} · ${event.dateLabel} · ${clock(o.at)}</p>
+ ${o.pin ? `<section class="pass"><span class="eyebrow">Collection code</span><strong>${o.pin}</strong></section>` : ''}
+ <p>${h(msg)}</p>
+ ${o.status !== 'Collected' ? `<small>${demo ? 'Test mode · No email sent' : o.email === 'Attention' ? 'Email delayed. Please visit the VIP desk.' : 'Email ' + o.email.toLowerCase() + ' · ' + h(t.email)}</small>` : ''}
+ ${demo && o.status !== 'Collected' ? `<button class="text" id="email">${icon('ticket', 17)} Preview email</button>` : ''}
+ ${activity(o)}${orderLines(o.lines)}
+ <div class="between total"><b>${o.status === 'Cancelled' ? 'Credit returned' : 'Prepaid total'}</b><b>${money(o.total)}</b></div><small>${o.by} · VAT included · No payment due</small></div>`
 }
-const badge = (status) =>
-  `<span class="tag ${status === 'Delivered' ? 'green' : ''}">${h(status)}</span>`
-function orderRow(o) {
-  const reversed = ['Cancelled', 'Declined'].includes(o.status)
-  return link(
-    'receipt/?id=' + o.id,
-    `<div class="stack tight">
-       <div class="spread"><b>${ref(o.id)} <span class="order-total">· ${money(o.total)}</span></b>${badge(o.status)}</div>
-       <small>${clock(o.created)} · ${o.source === 'Staff' ? 'VIP desk' : 'Guest'}</small>
-       <div class="purchased">${o.items
-         .map(
-           (i) => `<div class="spread purchase">
-         ${art(products.get(i.product))}
-         <div><b>${i.qty} × ${h(i.name)}</b><small>${h(i.unit)} · ${money(i.price)} each</small></div>
-         <b>${money(i.price * i.qty)}</b></div>`,
-         )
-         .join('')}</div>
-       <div class="spread after"><div>${reversed ? 'Credited ' + money(o.total) : 'Balance after'}${reversed ? '' : '<strong> ' + money(o.previous - o.total) + '</strong>'}</div><span class="line">View receipt ${icon('next', 16)}</span></div>
-       ${reversed ? '<small>' + h(o.timeline.at(-1).reason) + '</small>' : ''}
-     </div>`,
-    'card order-row',
-  )
-}
-function home() {
-  return `<section class="home-intro stack">
-    <div class="welcome"><div class="eyebrow">${icon('crown', 18)} VIP ${h(user.number)} · ${h(user.package)}</div>
-    <h1>${h(user.name)}</h1></div>
-    ${tracker()}
-    ${link('menu/', icon('menu', 22) + ' Browse drinks ' + icon('arrow'), 'btn explore')}
-    <div class="shortcuts">${link('menu/?water=1', icon('water') + ' Water')}
-      ${link('menu/?free=1', icon('menu') + ' Alcohol-free')}
-      ${link('account/', icon('help') + ' Help')}</div>
-    </section>
-    <section class="orders-home stack">
-    <div class="spread history-header"><div><h2>Order history</h2><small>${date(event.date)} · SAST</small></div>${link('history/?activity=1', 'Balance activity ' + icon('next', 16))}</div>
-    ${data.orders.map(orderRow).join('') || '<div class="card"><h3>No orders yet</h3><p>Your itemised orders will appear here.</p></div>'}
-    </section>`
-}
-function reason(p, qty) {
-  if (!p.active || p.left === 0) return 'Sold out'
-  if (!open) return 'Ordering paused'
-  if (!p.free && !user.adult) return 'Age check required'
-  if (qty >= p.left || qty >= 999) return 'Quantity limit'
-  if (projected < p.price) return 'Short by ' + money(p.price - projected)
-  return ''
-}
-function controls(p) {
-  const row = cart.find((i) => i.product === p.id),
-    qty = row?.qty || 0
-  const msg = row && p.price !== row.price ? 'Review new price' : reason(p, qty)
-  return `<div class="control" data-control="${p.id}">
- ${qty ? `<div class="stepper"><button data-change="-1" aria-label="Remove one ${h(name(p))}">${icon('minus')}</button><strong>${qty}</strong><button data-change="1" aria-label="Add one ${h(name(p))}" ${msg ? 'disabled' : ''}>${icon('plus')}</button></div>` : msg ? '' : `<button data-change="1" class="btn" aria-label="Add ${h(name(p))}">${icon('plus')} Add</button>`}
- ${msg ? `<span class="limit">${msg}</span>` : ''}</div>`
-}
-function tile(p) {
-  return `<article class="tile"><a href="${url('product/?id=' + p.id)}" data-item="${p.id}">
- <div class="portrait tone-${p.style}">${art(p)}<span>${h(p.category)}</span>${p.unit.startsWith('6 ×') ? '<em>6 PACK</em>' : ''}</div>
- <div class="info"><h3>${h(p.brand)}</h3><small>${h(p.variant)}${p.variant ? ' · ' : ''}${h(p.unit)}</small></div>
- <strong>${money(p.price)}</strong></a>${controls(p)}</article>`
-}
-function browse() {
-  const list = data.products.filter((p) => p.active)
-  const categories = [...new Set(list.map((p) => p.category))].sort()
-  return `<div class="sticky">${tracker(true)}</div>
- <div class="spread menu-title"><h1>Menu</h1>${link('basket/', 'Basket (' + count + ') ' + icon('next'), 'plain jump')}</div>
- <div class="search"><label class="input">${icon('search')}<input type="search" id="search" placeholder="Search drinks" aria-label="Search drinks" value="${h(filters.search)}"></label>
- <select id="category" aria-label="Choose category">${['Category', 'Water', 'South African collection', ...categories.filter((c) => c !== 'Water')].map((c, i) => `<option value="${i ? h(c) : ''}" ${filters.category === c ? 'selected' : ''}>${h(c)}</option>`).join('')}</select></div>
- <div class="filters">${[
-   ['all', 'All'],
-   ['within', 'Within balance'],
-   ['free', 'Alcohol-free'],
- ]
-   .map(([k, label]) => `<button data-filter="${k}" class="chip">${label}</button>`)
-   .join('')}</div>
- <div class="spread"><h3 id="results"></h3><button class="plain" id="reset">Reset</button></div>
- <section class="grid" id="tiles"></section>
- <button id="find" class="quick-find" hidden>${icon('search', 17)} Search</button>`
-}
-function menuResults() {
-  const query = norm(filters.search || '')
-  const list = data.products.filter(
-    (p) =>
-      p.active &&
-      (!filters.free || p.free) &&
-      (!filters.within || (p.price <= projected && p.left)) &&
-      (!filters.category || p.category === filters.category || p.keywords === filters.category) &&
-      query
-        .split(/\s+/)
-        .every((s) => norm([p.brand, p.variant, p.category, p.keywords, p.unit].join(' ')).includes(s)),
-  )
-  for (const btn of $$('[data-filter]')) {
-    const k = btn.dataset.filter
-    btn.setAttribute('aria-pressed', k === 'all' ? !filters.free && !filters.within : !!filters[k])
+export function shop(s, t, root, mode = 'menu') {
+  const key = (admin ? 'staff-' : 'vip-') + t.table
+  let state = JSON.parse(storage.getItem(key) || 'null') || { cart: {} }
+  const blocked =
+    s.closed ||
+    (t.paused
+      ? 'Service paused for this table. Please visit the VIP desk.'
+      : !packages[t.plan].credit
+        ? 'Your seating package has no drinks credit.'
+        : '')
+  const available = balance(t, s.orders)
+  const lines = () => (Object.keys(state.cart).length ? getLines(state.cart) : [])
+  const sum = () => lines().reduce((n, l) => n + l.price * l.qty, 0)
+  const count = () => lines().reduce((n, l) => n + l.qty, 0)
+  const params = JSON.parse(storage.getItem(key + '-filter') || 'null') || {
+    q: '',
+    type: 'All drinks',
+    unit: 'All servings',
   }
-  const featured = !query && !filters.category && !filters.free && !filters.within
-  $('#results').textContent = featured && list[0]?.featured ? 'Featured' : list.length + ' items'
-  $('#tiles').innerHTML =
-    list
-      .map(
-        (p, i) =>
-          (featured && i && list[i - 1].featured && !p.featured
-            ? '<h2 class="all">All drinks</h2>'
-            : '') + tile(p),
-      )
-      .join('') || '<p class="card all">No matches. Reset the filters or try a different name.</p>'
-  for (const el of $$('[data-control]')) el.controlMarkup = controls(products.get(+el.dataset.control))
-  storage.setItem('md-menu', JSON.stringify(filters))
-}
-function filterEvents() {
-  $('#find').hidden = scrollY < 500
-  $('#find').onclick = () => {
-    window.scrollTo(0, 0)
-    $('#search').focus({ preventScroll: true })
-  }
-  $('#search').oninput = (e) => {
-    filters.search = e.target.value
-    menuResults()
-  }
-  $('#category').onchange = (e) => {
-    filters.category = e.target.value
-    menuResults()
-  }
-  for (const button of $$('[data-filter]'))
-    button.onclick = () => {
-      const k = button.dataset.filter
-      if (k === 'all') {
-        $('#reset').click()
-        return
-      } else filters[k] = !filters[k]
-      menuResults()
+  const step = (p) =>
+    `<div class="step">${state.cart[p.id] ? `<button data-less="${p.id}" aria-label="Remove one ${h(p.name)} ${p.unit}">${icon('minus', 17)}</button><b>${state.cart[p.id]}</b>` : ''}<button class="add" data-add="${p.id}" aria-label="Add ${h(p.name)} ${p.unit}" ${blocked || sum() + p.price > available || state.cart[p.id] >= 999 ? 'disabled' : ''}>${icon('plus', 19)}</button></div>`
+  function basket(review) {
+    const items = lines(),
+      total = sum()
+    return `<div class="between"><h2>${review ? 'Review order' : 'Your basket'}</h2><span class="count">${count()}</span></div>
+    ${
+      !items.length
+        ? empty('Your basket is empty', 'Use the + button to add drinks.') +
+          (mode === 'menu' ? '' : link('menu/', 'Browse drinks', 'btn'))
+        : `
+    ${review ? orderLines(items) : items.map((l) => `<div class="basketline"><strong>${h(l.name)}</strong><small>${l.unit} · ${money(l.price)} each</small><div class="between">${step(l)}<b>${money(l.price * l.qty)}</b></div></div>`).join('')}
+    <div class="summary"><div class="between">Available credit <b>${money(available)}</b></div><div class="between">Order total <b>${money(total)}</b></div>
+    <div class="between total">${total > available ? 'Over by' : 'Credit after order'} <strong>${money(Math.abs(available - total))}</strong></div></div>
+    ${blocked ? `<p class="warning">${blocked}</p>` : total > available ? '<p class="warning">Reduce your basket to fit the available credit.</p>' : ''}
+    ${
+      review
+        ? `<div class="collect"><b>${icon('pin', 17)} VIP bar collection · VIP ${t.table}</b><p>${h(t.name)} · ${h(t.email)}</p><small>${demo ? 'Test order. No email will be sent.' : 'We’ll email a collection code. Show it at the VIP bar when your order is ready.'}</small></div>
+    ${items.some((l) => l.alcohol) ? `<label class="check"><input id="adult" type="checkbox"> ${admin ? 'Guest confirms they are 18 or older.' : 'I confirm I am 18 or older.'}</label>` : ''}<div role="alert"></div>`
+        : ''
     }
-  $('#reset').onclick = () => {
-    Object.assign(filters, { category: '', search: '', free: false, within: false, y: 0 })
-    $('#search').value = $('#category').value = ''
-    menuResults()
+    <button class="btn" data-next ${blocked || total > available ? 'disabled' : ''}>${review ? 'Confirm prepaid order' : 'Review order'} ${icon('arrow', 18)}</button>
+    ${review ? '<button class="text" data-edit>Edit basket</button>' : '<small class="note">Prepaid · Collect at the VIP bar</small>'}`
+    }`
   }
-  menuResults()
-}
-function detail() {
-  const p = products.get(id)
-  if (!p) return empty('Product unavailable')
-  return `${link('menu/', icon('back') + ' Back to menu', 'plain start')}
- <article class="card stack detail">${art(p)}
- <p class="eyebrow">${h(p.category)} · ${p.free ? 'Alcohol-free' : '18+'}</p>
- <h1>${h(name(p))}</h1><div class="spread"><p>${h(p.unit)}</p><h2>${money(p.price)}</h2></div>
- ${controls(p)}</article>${tracker(true)}${link('basket/', 'View basket ' + icon('arrow'), 'btn secondary')}`
-}
-function empty(title = 'Your basket is empty') {
-  return `<section class="card stack"><h2>${title}</h2>${link('menu/', 'Browse drinks ' + icon('arrow'), 'btn')}</section>`
-}
-const row = (label, amount, cls = '') =>
-  `<div class="spread ${cls}"><span>${h(label)}</span><b>${money(amount)}</b></div>`
-function lines(items) {
-  return items
-    .map(
-      (i) =>
-        `<div class="spread line-item"><div><b>${i.qty} × ${h(i.name)}</b><small>${h(i.unit)} · ${money(i.price)} each</small></div><strong>${money(i.price * i.qty)}</strong></div>`,
-    )
-    .join('')
-}
-function basket(review = false) {
-  if (!cart.length) return empty()
-  const changed = cart.filter((i) => i.price !== i.p.price)
-  const unavailable = cart.some((i) => i.qty > i.p.left || (!i.p.free && !user.adult))
-  const blocked = changed.length || unavailable || projected < 0 || !open
-  const preview = `<section class="card display"><h3>My VIP Table</h3><div>${cart.map((i) => `<figure>${art(i.p)}<figcaption>${i.qty} × ${h(name(i.p))}</figcaption></figure>`).join('')}</div></section>`
-  const editItems = cart
-    .map(
-      (
-        i,
-      ) => `<div class="card basket-row"><div class="spread"><div><b>${h(name(i.p))}</b><small>${h(i.p.unit)} · ${money(i.price)} each</small></div><strong>${money(i.qty * i.price)}</strong></div>
- <div class="spread"><button class="plain" data-remove="${i.product}">Remove</button>${controls(i.p)}</div></div>`,
-    )
-    .join('')
-  return `<div class="spread"><h1>${review ? 'Review order' : 'Basket'}</h1><b>VIP ${h(user.number)}</b></div>
- ${tracker()}
- ${changed.length ? `<div class="warning stack">${changed.map((i) => `<span>${h(name(i.p))} changed from ${money(i.price)} to ${money(i.p.price)} (${money(i.p.price - i.price)} difference).</span>`).join('')}<button id="prices" class="btn secondary">Update basket prices</button></div>` : ''}
- ${unavailable ? '<p class="warning">An item is unavailable in this quantity. Please edit the basket.</p>' : ''}
- ${
-   review
-     ? `<div class="card stack">${lines(cart.map((i) => ({ ...i, name: name(i.p), unit: i.p.unit })))}
- ${row('Order deduction', total, 'emphasis')}</div>`
-     : preview + editItems + row('Basket total', total, 'emphasis')
- }
- ${
-   review
-     ? `<form id="confirm" class="stack"><div role="alert"></div>
- <button class="btn" type="submit" ${blocked ? 'disabled' : ''}>Confirm order · ${money(total)}</button>
- </form>${link('basket/', icon('back') + ' Edit basket')}`
-     : (blocked ? '' : link('review/', 'Review order · ' + money(total) + ' ' + icon('arrow'), 'btn')) +
-       link('menu/', icon('back') + ' Back to menu')
- }`
-}
-function history() {
-  const activity = param.has('activity')
-  const list = (activity ? data.ledger : data.orders)
-    .map((o) => {
-      if (!activity) return orderRow(o)
-      const entry = `<div><b>${h(o.kind)} ${o.order_id ? '· ' + ref(o.order_id) : ''}</b><small>${clock(o.time)} · ${h(o.reason)}</small></div><b>${money(o.amount)}</b>`
-      return o.order_id
-        ? link('receipt/?id=' + o.order_id, entry, 'spread card ledger')
-        : '<div class="spread card ledger">' + entry + '</div>'
+  function checkout() {
+    if (!state.key)
+      state.key = crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint32Array(5))).join('-')
+    storage.setItem(key, JSON.stringify(state))
+    const button = $('[data-next]', root)
+    button.onclick = busy(button, async () => {
+      const adult = $('#adult', root)
+      if (adult && !adult.checked) throw Error('Confirm age before placing this order.')
+      const { ref } = await api('place', {
+        table: t.table,
+        cart: state.cart,
+        key: state.key,
+        expected: sum(),
+        adult: !!adult?.checked,
+      })
+      storage.removeItem(key)
+      storage.removeItem(key + '-filter')
+      location.replace(url((admin ? 'admin/orders/' : 'receipt/') + '?ref=' + ref))
     })
-    .join('')
-  return `<div class="spread"><h1>History</h1><small>${date(event.date)} · SAST</small></div><div class="filters switch">${link('history/', 'Orders', 'chip ' + (!activity ? 'selected' : ''))}${link('history/?activity=1', 'Balance activity', 'chip ' + (activity ? 'selected' : ''))}</div>
- ${list || '<p class="card">No orders yet.</p>'}`
-}
-function receipt() {
-  const o = data.orders.find((o) => o.id === id)
-  if (!o) return '<h2>Receipt unavailable</h2>' + link('history/', 'Back to history')
-  const credit = data.ledger.find((e) => e.order_id === id && e.kind === 'Reversal')
-  return `<p class="eyebrow">Demo receipt · ${o.source === 'Staff' ? 'VIP desk' : 'Guest'}</p>
- <div class="spread"><h1>${ref(id)}</h1>${badge(o.status)}</div>
- <p>${h(user.name)} · VIP ${h(o.number)}<br>${date(event.date)} · ${clock(o.created)} SAST</p>
- <section class="card stack">${lines(o.items)}
- ${row('Order total', o.total, 'emphasis')}${row('Balance before', o.previous)}${row('Balance after', o.previous - o.total)}
- ${credit ? `<div class="warning">${row('Credited', credit.amount)}<small>${clock(credit.time)} · ${h(credit.reason)}</small></div>` : ''}
- </section>
- <section class="card stack"><h2>Order status</h2>
- ${o.timeline.map((t) => `<div class="spread"><b class="line">${icon('check', 18)} ${h(t.status)}</b><small>${clock(t.time)}</small></div>`).join('')}</section>
- ${link('vip/', icon('tab') + ' Back to My Tab', 'btn')}
- ${link('account/?order=' + id, icon('help') + ' Get help with this order', 'btn secondary')}`
-}
-function account() {
-  const order = data.orders.find((o) => o.id === Number(param.get('order')))
-  return `<h1>Help &amp; account</h1>
-   <div class="card stack"><h2>${h(user.name)}</h2><p>VIP ${h(user.number)} · ${h(user.package)}</p>
-   ${order ? `<p>For help with ${ref(order.id)}, give the VIP desk your table and order number. This demo does not send messages.</p>${link('receipt/?id=' + order.id, 'View receipt ' + icon('next'))}` : ''}
-   <p>This demo uses fictional tables. Orders and stock are saved in this browser and shared with the admin portal.</p>
-   ${link('admin/', 'Admin portal ' + icon('up'), 'btn secondary')}
-   <button id="logout" class="btn">${icon('exit')} Change guest</button></div>
-   <div class="card stack"><h3>${h(event.theme)}</h3><p>${date(event.date)} · ${h(event.venue)}, ${h(event.location)}</p>
-   <p>Alcohol service is for adults aged 18 and over. Staff can request ID or decline service.</p>${link('menu/?water=1', icon('water') + ' Find water', 'btn secondary')}</div>`
-}
-function render() {
-  const body = {
-    vip: home,
-    menu: browse,
-    product: detail,
-    basket,
-    review: () => basket(true),
-    history,
-    receipt,
-    account,
-  }[page]()
-  app.innerHTML = `<header class="mast"><div class="spread">${brand('vip/')}${link('account/', icon('user') + ' Account', 'assist')}</div></header>
- <main class="wrap stack ${page === 'menu' ? 'wide' : page === 'vip' ? 'home' : ''}">${body}</main>${nav()}`
-  if (page === 'menu') filterEvents()
-  if ($('#logout')) $('#logout').onclick = () => logout().catch((e) => notify(failure(e)))
-  if ($('#confirm')) confirmForm()
-}
-function redraw() {
-  if (page === 'menu') {
-    $('.sticky').innerHTML = tracker(true)
-    $('.dock').outerHTML = nav()
-    $('.jump').innerHTML = 'Basket (' + count + ') ' + icon('next')
-    if (filters.within) return menuResults()
-    for (const el of $$('[data-control]')) {
-      const p = products.get(+el.dataset.control)
-      const markup = controls(p)
-      if (el.controlMarkup === markup) continue
-      const template = document.createElement('template')
-      template.innerHTML = markup
-      const next = template.content.firstElementChild
-      next.controlMarkup = markup
-      el.replaceWith(next)
-    }
-  } else render()
-}
-let writes = Promise.resolve()
-function change(product, amount, refresh = false, delta = false) {
-  editing++
-  writes = writes.then(async () => {
-    const before = cart.find((i) => i.product === product)?.qty || 0
-    const qty = delta ? Math.max(0, before + amount) : amount
-    const version = user.version
-    const price = products.get(product)?.price
-    try {
-      const result = await api('basket', { product, qty, version, price, refresh })
-      update(result)
-      const focused = document.activeElement?.dataset.change
-      if (refresh) await reload()
-      else redraw()
-      if (focused)
-        $(`[data-control="${product}"] [data-change="${focused}"]`)?.focus({ preventScroll: true })
-      if (!refresh && !qty && before)
-        notify('Removed ' + name(products.get(product)), () => change(product, before))
-    } catch (e) {
-      try {
-        await reload()
-      } catch {
-        redraw()
-      }
-      notify(failure(e))
-    } finally {
-      editing--
-    }
-  })
-}
-async function reload() {
-  update(await api('state'))
-  render()
-}
-function confirmForm() {
-  const form = $('#confirm'),
-    btn = $('button[type=submit]', form),
-    alert = $('[role=alert]', form)
-  const request = {
-    version: user.version,
-    available: user.available,
-    key: Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'),
-    lines: cart.map((i) => [i.product, i.qty, i.price, name(i.p), i.p.unit, i.p.free]),
   }
-  let waiting = false
-  form.onsubmit = async (e) => {
-    e.preventDefault()
-    if (waiting || btn.disabled) return
-    waiting = true
-    btn.disabled = true
-    alert.textContent = ''
-    let spend = false
-    try {
-      spend = true
-      storage.setItem('md-checking', request.key)
-      btn.textContent = 'Checking your order…'
-      const result = await api('submit', request)
-      finish(result.id)
-    } catch (e) {
-      if (spend && (!e.status || e.status >= 500)) {
-        checkPending()
-        return
-      }
-      storage.removeItem('md-checking')
-      if (e.status === 409) {
-        await reload()
-        notify(e.message)
-      } else alert.textContent = failure(e)
-      if (spend) btn.textContent = 'Confirm order · ' + money(total)
-    } finally {
-      if (!storage.getItem('md-checking')) {
-        waiting = false
-        btn.disabled = false
-      }
+  function draw() {
+    if (mode !== 'menu') {
+      root.innerHTML = `<section class="panel">${basket(mode === 'review')}${admin && mode === 'basket' ? '<button class="text" data-edit>Back to menu</button>' : ''}</section>`
+      if (mode === 'review' && count()) checkout()
+    } else {
+      const q = norm(params.q)
+      const products = menu.filter(
+        (p) =>
+          (params.type === 'All drinks' || params.type === p.category) &&
+          (params.unit === 'All servings' || p.unit.startsWith(params.unit)) &&
+          norm(p.name + ' ' + p.unit + ' ' + p.category).includes(q),
+      )
+      $('#grid', root).innerHTML =
+        products
+          .map(
+            (p) => `<article class="product">
+     <div class="shelf" style="--tone:#${p.paper}">${art(p)}</div>
+     <div class="caption"><small>${p.unit}</small><h3>${h(p.name)}</h3>
+     <div class="between"><strong>${money(p.price)}</strong>${step(p)}</div></div></article>`,
+          )
+          .join('') || empty('No matching drinks', 'Try a different name or clear the filters.', 'search')
+      $('#result', root).textContent =
+        products.length +
+        (products.length === 1 ? ' option' : ' options') +
+        (!blocked && products.some((p) => p.price > available - sum())
+          ? ' · Dimmed items exceed your remaining credit.'
+          : '')
+      $('#side', root).innerHTML = basket(false)
+      $('#dock', root).hidden = !count()
+      $('#dock', root).innerHTML =
+        `<button class="btn" data-basket>${icon('basket')}Basket (${count()}) <b>${money(sum())}</b></button>`
+      $('#clear', root).hidden = !params.q && params.type === 'All drinks' && params.unit === 'All servings'
     }
   }
-}
-function finish(order) {
-  storage.removeItem('md-checking')
-  location.replace(url('receipt/?id=' + order))
-}
-async function checkPending() {
-  const key = storage.getItem('md-checking')
-  app.innerHTML =
-    '<main class="wrap stack"><h1>Checking your order</h1><p>Checking the demo records in this browser. No further action is needed.</p></main>'
-  try {
-    const { id } = await api('lookup', { key })
-    if (id) return finish(id)
-    storage.removeItem('md-checking')
-    await reload()
-    notify('No confirmed order found. Check History before trying again.')
-  } catch {
-    setTimeout(checkPending, 2500)
-  }
-}
-export async function init() {
-  if (storage.getItem('md-checking')) {
-    checkPending()
-    return
-  }
-  await reload()
-  if (page === 'menu') {
-    if (param.has('water') || param.has('free')) window.history.replaceState(null, '', url('menu/'))
-    addEventListener(
-      'scroll',
-      () => {
-        const find = $('#find')
-        if (find) find.hidden = scrollY < 500
-      },
-      { passive: true },
-    )
-    if (filters.y) window.scrollTo(0, filters.y)
-    addEventListener('pagehide', () =>
-      storage.setItem('md-menu', JSON.stringify({ ...filters, y: window.scrollY })),
+  function filters() {
+    root.innerHTML = `${blocked ? `<p class="warning">${blocked}</p>` : ''}<section class="filters"><div class="between"><h2>Drinks menu</h2><div class="actions">${search('Search drinks')}<select id="serving" aria-label="Serving size">${['All servings', 'Bottle', 'Shot', 'Dash'].map((v) => `<option>${v}</option>`).join('')}</select></div></div>
+   <div class="chips">${['All drinks', ...categories].map((c) => `<button data-filter="${c}" aria-pressed="${params.type === c}">${c}</button>`).join('')}</div></section>
+   <div class="layout"><div><div class="result"><span id="result"></span><button id="clear">Clear filters</button></div><div class="grid" id="grid"></div><p class="fine">${fine} ${hint}</p></div>
+   <aside class="panel" id="side"></aside></div><div id="dock"></div>`
+    $('#search', root).value = params.q
+    $('#serving', root).value = params.unit
+    $('#search', root).oninput = (e) => {
+      params.q = e.target.value
+      apply()
+    }
+    $('#serving', root).onchange = (e) => {
+      params.unit = e.target.value
+      apply()
+    }
+    $('#clear', root).onclick = () => {
+      Object.assign(params, { q: '', type: 'All drinks', unit: 'All servings' })
+      filters()
+      apply()
+    }
+    $$('[data-filter]', root).forEach(
+      (b) =>
+        (b.onclick = () => {
+          params.type = b.dataset.filter
+          $$('[data-filter]', root).forEach((x) => x.setAttribute('aria-pressed', String(x === b)))
+          apply()
+        }),
     )
   }
-  app.addEventListener('click', (e) => {
+  function apply() {
+    storage.setItem(key + '-filter', JSON.stringify(params))
+    draw()
+  }
+  function switchTo(next) {
+    if (!admin) return go(next + '/')
+    mode = next
+    if (mode === 'menu') filters()
+    draw()
+    root.closest('dialog').scrollTop = 0
+  }
+  root.onclick = (e) => {
     const b = e.target.closest('button')
-    if (editing && e.target.closest('a')) {
-      e.preventDefault()
-      const dest = e.target.closest('a').href
-      writes.then(() => location.assign(dest))
-      return
-    }
     if (!b) return
-    if (b.id === 'prices') return change(0, 0, true)
-    if (b.dataset.remove) return change(+b.dataset.remove, 0)
-    if (b.dataset.change) {
-      const product = +b.closest('[data-control]').dataset.control
-      change(product, Number(b.dataset.change), false, true)
-    }
-  })
-  const refresh = async () => {
-    if (editing || storage.getItem('md-checking')) return
-    if (document.hidden || polling) return
-    polling = true
-    try {
-      const next = await api('state')
-      if (JSON.stringify(next) !== JSON.stringify(data)) {
-        if (editing || storage.getItem('md-checking')) return
-        const y = scrollY,
-          focus = document.activeElement?.getAttribute('href')
-        update(next)
-        if (page === 'menu') redraw()
-        else render()
-        if (focus)
-          $$('a')
-            .find((a) => a.href === focus)
-            ?.focus({ preventScroll: true })
-        window.scrollTo(0, y)
-      }
-    } catch {
-      /* Keep the last confirmed view during a connection interruption. */
-    } finally {
-      polling = false
+    if (b.hasAttribute('data-edit')) return switchTo(admin ? 'menu' : 'basket')
+    if (b.hasAttribute('data-basket')) return switchTo('basket')
+    if (b.hasAttribute('data-next') && mode !== 'review') return switchTo('review')
+    const fromSide = b.closest('#side')
+    const id = b.dataset.less || b.dataset.add
+    if (!id) return
+    const qty = (state.cart[id] || 0) + (b.dataset.less ? -1 : 1)
+    if (qty > 0) state.cart[id] = qty
+    else delete state.cart[id]
+    delete state.key
+    storage.setItem(key, JSON.stringify(state))
+    draw()
+    const focus = $(`[data-${b.dataset.less && qty ? 'less' : 'add'}="${id}"]`, fromSide || root)
+    focus?.focus({ preventScroll: true })
+  }
+  if (mode === 'menu') {
+    filters()
+    const current = $('[aria-pressed=true]', root)
+    if (current) current.parentElement.scrollLeft = current.offsetLeft - 50
+  }
+  draw()
+}
+export function init(s) {
+  const t = s.tables[0],
+    plan = packages[t.plan],
+    available = balance(t, s.orders)
+  const active =
+    page === 'history' || page === 'receipt' ? 'history' : page === 'account' ? 'account' : 'menu'
+  const nav = (to, id, label) => link(to + '/', icon(id, 18) + label, active === to ? 'selected' : '')
+  function content() {
+    const live = s.orders.find((o) => o.status === 'Ready')
+    app.innerHTML = `<header class="top"><div class="wrap between">${brand()}<nav>${nav('menu', 'menu', 'Menu')}${nav('history', 'orders', 'My orders')}${nav('account', 'user', 'Account')}</nav>${link('account/', `<span class="avatar">${h(t.name[0])}</span><span>VIP ${t.table}<small>${demo ? 'Test mode' : plan.seats + ' seats'}</small></span>`, 'person')}</div></header>
+  <main class="${page === 'menu' ? 'wrap' : 'narrow'}" id="main"></main>`
+    const main = $('#main')
+    if (page === 'menu') {
+      main.innerHTML = `<section class="hero"><div><div class="eyebrow">${icon('crown', 18)}VIP ${t.table} &nbsp; / &nbsp; ${plan.seats} seats</div><h1>VIP BAR MENU</h1><p>${event.dateLabel} &nbsp; · &nbsp; Click &amp; collect</p></div><div class="credit"><span>Prepaid credit available</span><strong>${money(available)}</strong><small>of ${money(plan.credit)} included</small></div></section>
+    ${live ? link('receipt/?ref=' + live.ref, icon('ticket') + live.ref + ' is ready for collection ' + icon('next'), 'ready') : ''}<div id="shop"></div>`
+      shop(s, t, $('#shop'))
+    } else if (page === 'basket' || page === 'review') {
+      main.innerHTML = link('menu/', icon('back') + ' Back to menu', 'text') + '<div id="shop"></div>'
+      shop(s, t, $('#shop'), page)
+    } else if (page === 'account') {
+      main.innerHTML = `<h1>My account</h1><section class="panel"><div class="eyebrow">${icon('crown')}VIP ${t.table} / ${plan.seats} seats</div><h2>${h(t.name)}</h2><p>${h(t.email)}</p>
+   <div class="summary"><div class="between">Package price paid <b>${money(plan.ticket)}</b></div><div class="between">Included drinks credit <b>${money(plan.credit)}</b></div><div class="between">Used <b>${money(plan.credit - available)}</b></div><div class="between total">Remaining <b>${money(available)}</b></div></div>
+   <p>${event.dateLabel} · ${event.venue}</p><small>${hint}</small>${link('history/', 'View my orders', 'btn')}<button class="text" data-exit>${icon('exit')}Sign out</button></section>`
+    } else if (page === 'receipt') {
+      const o = s.orders.find((o) => o.ref === query.get('ref'))
+      main.innerHTML =
+        link('history/', icon('back') + ' My orders', 'text') +
+        receipt(o, t) +
+        link('menu/', 'Back to menu', 'btn')
+      if ($('#email'))
+        $('#email').onclick = () => {
+          const d = modal('<h3>Confirmation preview</h3><div id="mail"></div>')
+          $('#mail', d).innerHTML = message(o, t).html
+        }
+    } else {
+      main.innerHTML =
+        `<h1>My orders</h1><p>VIP ${t.table} · ${money(available)} credit available</p>` +
+        (s.orders
+          .map((o) =>
+            link(
+              'receipt/?ref=' + o.ref,
+              `<div class="between"><b>${o.ref} · ${clock(o.at)}</b>${status(o.status)}</div><p>${h(o.lines.map((l) => l.qty + ' × ' + l.name).join(', '))}</p><div class="between"><b>${money(o.total)}</b>${icon('next')}</div>`,
+              'panel order',
+            ),
+          )
+          .join('') ||
+          empty('No orders yet', 'Confirmed orders and collection codes will appear here.', 'orders')) +
+        link('menu/', 'Browse drinks', 'btn')
     }
   }
-  addEventListener('vip-update', refresh)
-  addEventListener('focus', refresh)
-  document.addEventListener('visibilitychange', refresh)
-  setInterval(refresh, 15000)
+  if (page === 'product') return location.replace(url('menu/'))
+  content()
+  listen(async () => {
+    const fresh = await api('session')
+    if (!fresh.signed || fresh.tables[0].table !== t.table) return location.reload()
+    if (JSON.stringify(fresh) !== JSON.stringify(s)) {
+      if (
+        ['history', 'receipt', 'account'].includes(page) ||
+        fresh.closed !== s.closed ||
+        fresh.tables[0].paused !== t.paused ||
+        balance(t, fresh.orders) !== available
+      )
+        return location.reload()
+      if (
+        fresh.orders.some(
+          (o) =>
+            o.status === 'Ready' && !s.orders.some((old) => old.ref === o.ref && old.status === 'Ready'),
+        )
+      )
+        return location.reload()
+      Object.assign(s, fresh)
+    }
+  })
 }

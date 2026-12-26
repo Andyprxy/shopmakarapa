@@ -50,101 +50,9 @@ const profiles = {
   can: 'M0 46H22V49H21L26 56V123L22 130V133H0',
   mini: 'M0 57H21V60H20L24 67V124L21 130V133H0',
   monster: 'M0 17H21V20H20L25 28V123L22 131V133H0',
-  water:
-    'M0 15H9V27H8V30H11V32H9Q9 38 15 41Q23 47 23 57V72L20 80V89L23 98V126L20 132H14L12 130L10 133H0',
+  water: 'M0 15H9V27H8V30H11V32H9Q9 38 15 41Q23 47 23 57V72L20 80V89L23 98V126L20 132H14L12 130L10 133H0',
   aquelle: 'M0 22H10V35H9V39H12V41H9C10 50 25 47 25 64Q25 72 22 79V96L25 108V127L21 133H0',
   juice: 'M0 18H25V27L28 43V133H0',
-}
-const brands = {
-  'Don Julio': 'julio',
-  'Clase Azul': 'azul',
-  Patrón: 'patron',
-  Casamigos: 'casa',
-  818: 'flat',
-  Volcán: 'mac',
-  Avión: 'squat',
-  Olmeca: 'olmeca',
-  'José Cuervo': 'flat',
-  'Dom Pérignon': 'dom',
-  'Louis Roederer': 'cristal',
-  'Armand de Brignac': 'ace',
-  'Luc Belaire': 'dom',
-  Hennessy: 'henny',
-  Martell: 'remy',
-  'Rémy Martin': 'remy',
-  "D'Ussé": 'dusse',
-  'Bisquit & Dubouché': 'blue',
-  Courvoisier: 'remy',
-  Klipdrift: 'chivas',
-  KWV: 'flat',
-  Richelieu: 'jameson',
-  'Olof Bergh': 'flat',
-  "Van Ryn's": 'blue',
-  'Johnnie Walker': 'walker',
-  Glenfiddich: 'glen',
-  'The Glenlivet': 'glen',
-  'The Macallan': 'mac',
-  Jameson: 'jameson',
-  'Chivas Regal': 'chivas',
-  "Jack Daniel's": 'jack',
-  'Bain’s': 'mac',
-  Glenmorangie: 'glen',
-  'Monkey Shoulder': 'squat',
-  'Ballantine’s': 'flat',
-  'Bell’s': 'chivas',
-  Cîroc: 'ciroc',
-  'Grey Goose': 'goose',
-  Belvedere: 'belvedere',
-  Absolut: 'absolut',
-  SKYY: 'goose',
-  Cruz: 'belvedere',
-  Smirnoff: 'jameson',
-  Tanqueray: 'tanq',
-  "Hendrick's": 'hendricks',
-  'Bombay Sapphire': 'gin',
-  Malfy: 'absolut',
-  Inverroche: 'cream',
-  'Six Dogs': 'squat',
-  Musgrave: 'gin',
-  'Whitley Neill': 'absolut',
-  Billiato: 'billiato',
-  Jägermeister: 'jager',
-  Amarula: 'amarula',
-  'Southern Comfort': 'flat',
-  Kahlúa: 'remy',
-  Cointreau: 'jager',
-  Malibu: 'jameson',
-  Bumbu: 'chivas',
-  Aperol: 'remy',
-  'The Chocolate Block': 'burgundy',
-  Corona: 'corona',
-  Savanna: 'savanna',
-  Appletiser: 'cider',
-  Grapetiser: 'cider',
-  'Red Bull': 'slim',
-  Monster: 'monster',
-  Schweppes: 'mini',
-  'Fitch & Leedes': 'slim',
-  aQuellé: 'aquelle',
-  'Rose’s': 'goose',
-}
-export function profile(p) {
-  if (p.brand === 'Don Julio' && p.variant === '1942') return 'julio42'
-  if (p.brand === 'Don Julio' && p.variant === 'Ultima Reserva') return 'reserve'
-  if (p.brand === 'Clase Azul' && p.variant === 'Gold') return 'azulGold'
-  if (p.brand === 'Martell' && p.variant === 'Blue Swift') return 'blue'
-  if (p.variant === 'XO' && p.category === 'Cognac' && p.brand !== "D'Ussé") return 'xo'
-  if (p.variant === 'Paradis') return 'paradis'
-  if (p.brand === 'Windhoek') return 'monster'
-  if (p.category === 'Ready-to-drink') return p.unit.includes('330') ? 'slim' : 'rtd'
-  if (brands[p.brand]) return brands[p.brand]
-  if (p.category === 'Wine') return 'wine'
-  if (p.category === 'Cider') return 'cider'
-  if (p.category === 'Liqueurs') return 'cream'
-  return (
-    { bubbly: 'champagne', pack: 'beer', amber: 'jameson', clear: 'gin', spirit: 'tequila' }[p.style] ||
-    p.style
-  )
 }
 const details = {
   julio: 'M-14 47H14 M-37 84Q0 79 37 84',
@@ -165,10 +73,6 @@ const details = {
   juice: 'M-25 27H25M-28 43H28 M-25 27L-10 43 M25 27L10 43',
 }
 function drawing(type) {
-  if (type === 'ice')
-    return '<path d="M-47 65H47L35 128Q35 133 29 133H-29Q-35 133-35 128ZM-49 58H49V64H-49Z"/><rect x="-26" y="19" width="26" height="26" rx="5" transform="rotate(-19)"/><rect x="12" y="23" width="27" height="27" rx="4" transform="rotate(13)"/><path d="M-40 58V51L-21 47L-18 58L-16 49L3 48L4 58L39 51L42 58"/><path d="M-41 79Q0 145 41 79" fill="none" stroke="#96969d" stroke-width="3"/>'
-  if (type === 'citrus')
-    return '<path d="M-55 114H55L45 127H-45Z"/><circle cx="-17" cy="80" r="32"/><circle cx="21" cy="89" r="27" stroke="#888" stroke-width="2"/><path d="M-39 80H-5M-17 57V102M-34 63L-4 93M-34 97L-3 66 M21 68V109M1 89H41M7 75L35 103M7 103L35 75" stroke="#888" stroke-width="2"/>'
   const d = profiles[type]
   const top = d.split(' ')[1].match(/^\d+/)[0]
   return (
@@ -186,19 +90,32 @@ function drawing(type) {
       : '')
   )
 }
-export function art(p, cls = '') {
-  const type = profile(p)
-  const svg =
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-60 -2 120 145" fill="#fff">' +
-    drawing(type) +
-    '</svg>'
-  return (
-    '<img loading="lazy" class="art ' +
-    cls +
-    '" alt="" data-shape="' +
-    type +
-    '" src="data:image/svg+xml;charset=utf-8,' +
-    encodeURIComponent(svg) +
-    '">'
-  )
+// Flat fills follow the original mirrored silhouette, with foil and label details.
+export function art(p) {
+  const { shape, colour, paper, id, name } = p
+  const can = ['can', 'mini', 'slim'].includes(shape)
+  const top = parseInt(profiles[shape].split(' ')[1])
+  const initials =
+    {
+      dom: 'DP',
+      ace: '♠',
+      demi: '♠',
+      brut: 'M',
+      nectar: 'M',
+      nectar15: 'M',
+      yellow: 'V',
+      yellow15: 'V',
+      rich: 'V',
+      1942: '42',
+      1738: 'R',
+    }[id] || name[0]
+  const wide = ['xo', 'julio', 'remy', 'paradis', 'henny'].includes(shape)
+  const neck = can
+    ? ''
+    : `<rect x="-16" y="0" width="32" height="${top + (p.category === 'Champagne' ? 38 : 15)}" fill="#${paper}"/><path d="M-15 ${top + 9}h30" stroke="#231919" opacity=".6"/>`
+  const badge = ['dom', 'xo', 'paradis', 'ace', 'demi', 'julio'].includes(shape)
+    ? '<path d="M-17 81Q0 74 17 81L14 105Q11 111 0 116Q-11 111-14 105Z"/>'
+    : `<rect x="-${wide ? 28 : 22}" y="80" width="${wide ? 56 : 44}" height="32" rx="2"/>`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-55 0 110 143"><defs><clipPath id="profile">${drawing(shape)}</clipPath></defs><g fill="#${colour}">${drawing(shape)}</g><g clip-path="url(#profile)">${neck}<g fill="#${paper}">${badge}</g><path fill="black" opacity=".13" d="M-50 0H-10Q-16 94 -12 132H-50Z"/><path d="M-50 129H50" stroke="black" opacity=".3" stroke-width="3"/><text x="0" y="100" text-anchor="middle" font-family="Georgia,serif" font-size="16" font-weight="bold" fill="#241b15">${initials}</text><path d="M-8 105H8M-5 87H5" stroke="#50392a"/></g></svg>`
+  return `<img class="art ${p.unit.includes('1.5') ? 'large' : ''}" alt="" data-shape="${shape}" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}">`
 }

@@ -2,7 +2,18 @@
 // The hosted site never loads this bundle.
 import { readFileSync, writeFileSync } from 'node:fs'
 const assets = new URL('../assets/', import.meta.url)
-const modules = ['config', 'catalogue', 'art', 'preview', 'connection', 'ui', 'guest', 'staff', 'app']
+const modules = [
+  'config',
+  'catalogue',
+  'art',
+  'model',
+  'preview',
+  'connection',
+  'ui',
+  'guest',
+  'staff',
+  'app',
+]
 const source = Object.fromEntries(
   modules.map((key) => ['./' + key + '.js', readFileSync(new URL('js/' + key + '.js', assets), 'utf8')]),
 )

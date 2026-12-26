@@ -1,4 +1,4 @@
-name: Publish VIP frontend
+name: Publish rehearsal only
 on: workflow_dispatch
 permissions:
   contents: read
@@ -18,7 +18,7 @@ jobs:
       - name: Stage the public site only
         run: |
           mkdir public
-          cp --parents index.html {account,admin,basket,history,menu,product,receipt,review,verify,vip}/index.html admin/{inventory,orders,overview,tabs}/index.html public/
+          cp --parents index.html {account,admin,basket,history,menu,product,receipt,review,verify,vip}/index.html admin/{products,orders,overview,tables}/index.html public/
           cp -R assets public/
           test "$(find public -name index.html | wc -l)" -eq 15
           touch public/.nojekyll

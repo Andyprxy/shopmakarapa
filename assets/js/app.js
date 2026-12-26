@@ -1,103 +1,78 @@
-import {
-  page,
-  storage,
-  admin,
-  session,
-  api,
-  url,
-  app,
-  link,
-  brand,
-  icon,
-  local,
-  h,
-  $,
-  onForm,
-  showCode,
-  go,
-  failure,
-} from './ui.js'
-
-function invitation() {
-  const e = session.event
-  const help = page === 'verify'
-  const date = local(e.date, { day: 'numeric', month: 'long', year: 'numeric' })
-  const signIn = `<h2>Open your tab</h2>
-    <p>Select your name and enter any demo code.</p>
-    <form id="access">
-      <label>Your name &amp; table
-        <span class="input select-box">${icon('user')}
-        <select name="table" required>${session.tables.map((t) => `<option value="${t.id}">${h(t.name)} · VIP ${h(t.number)}</option>`).join('')}</select>
-        ${icon('down', 18)}</span></label>
-      <label>Access code
-        <span class="input">${icon('lock')}<input name="code" type="password" id="code" autocomplete="off" placeholder="Enter any code" required maxlength="150">
-        <button type="button" id="reveal" aria-label="Show code">${icon('eye')}</button></span></label>
-      <div role="alert"></div>
-      <button type="submit" class="btn">Open my tab ${icon('arrow', 22)}</button>
-    </form>
-    ${link('admin/', 'Admin portal ' + icon('up', 17), 'trouble')}`
-  const guidance = `<h2>Guest access</h2>
-    <p>Choose a guest from the list. Their VIP table is already linked. Any non-blank code works in this demo. Use a made-up code.</p>
-    <p>Guest and admin pages share fictional orders in this browser. To switch tables, open Account and choose Change guest.</p>
-    ${link('', icon('back') + ' Back to sign-in', 'btn')}
-    <button class="trouble" id="reset">Reset demo data</button>`
-  app.innerHTML = `<div class="invitation">
-    <div class="night" aria-hidden="true"></div>
-    <header>${brand()}${help ? link('', icon('back') + ' Sign in', 'assist') : link('verify/', icon('help', 19) + ' Need help?', 'assist')}</header>
-    <main>
-    <section class="poster" aria-label="Event details">
-      <p class="edition">${h(e.anniversary)}</p>
-      <h1>MAKARAPA<br><span>DAY</span></h1>
-      <p class="script">${h(e.theme)}</p>
-      <div class="event"><div>${icon('calendar', 22)}<b>${h(date)}</b></div><div>${icon('pin', 22)}
-      <div><b>${h(e.venue)}</b><small>${h(e.location)}</small></div></div></div>
-    </section>
-    <section class="access">
-      <div class="eyebrow">${icon('crown', 21)} VIP table access</div>
-      ${help ? guidance : signIn}
-    </section></main>
-    <footer><span><i></i> Demo mode</span><span>18+ &nbsp; · &nbsp; Enjoy responsibly</span></footer>
-  </div>`
-  if (help) {
-    $('#reset').onclick = async () => {
-      if (
-        !confirm(
-          'Restore the sample tables, orders and stock in this browser? All demo changes will be lost.',
-        )
-      )
-        return
-      await api('reset')
-      clearGuest()
-      go('')
+import { page, admin, url, go, app, h, $, brand, link, icon, busy, storage } from './ui.js'
+import { demo, demoData, api } from './connection.js'
+import { event } from './config.js'
+async function access() {
+  const demoInfo = await demoData(),
+    help = page === 'verify'
+  const choices = admin ? [{ name: 'VIP desk', code: demoInfo?.staffCode }] : demoInfo?.samples
+  app.innerHTML = `<div class="invite">
+ <header>${brand('')}${link(help ? '' : 'verify/', icon(help ? 'back' : 'help', 17) + (help ? 'Sign in' : 'Need help?'), 'help')}</header>
+ <main><section class="poster">
+ <div class="eyebrow"><i></i>8th annual event</div>
+ <h1>MAKARAPA<br>DAY <em>Colour Ya<br>Manyora</em></h1>
+ <div class="event"><span>${icon('calendar')}${event.dateLabel}</span><span>${icon('pin')}${event.venue}</span></div></section>
+ <section class="login"><div class="eyebrow">${icon(admin ? 'lock' : 'crown', 20)}${admin ? 'Management portal' : 'VIP guest access'}</div>
+ ${
+   help
+     ? `<h2>Access help</h2><p>Enter the private code issued to your table. Ask the VIP desk for help with a missing code or incorrect guest details.</p><p>Order with your prepaid credit. When it’s ready, present your confirmation email at the VIP bar. Bring ID for alcohol.</p>${link('', 'Back to sign in', 'btn')}`
+     : `
+ <h2>${admin ? 'Staff sign in' : 'Your VIP table'}</h2>
+ <p>${admin ? 'Sign in to manage VIP orders and collections.' : 'Enter your private code to view your prepaid balance and order drinks for collection.'}</p>
+ <form><label for="code">${admin ? 'Staff password' : 'Access code'}</label>
+ <div class="input">${icon('lock', 18)}<input id="code" type="password" placeholder="${admin ? 'Enter password' : 'Enter your code'}" autocomplete="${admin ? 'current-password' : 'one-time-code'}" maxlength="150" required><button type="button" id="reveal" aria-label="Show code">${icon('eye')}</button></div>
+ <div role="alert"></div>
+ <button class="btn" type="submit">${admin ? 'Open dashboard' : 'Open my table'} ${icon('arrow')}</button></form>
+ ${demo ? `<div class="test"><label for="test">Test access</label><select id="test"><option value="">Fill a test code</option>${choices.map((t) => `<option value="${t.code}">${admin ? 'VIP desk' : 'VIP ' + t.table + ' · ' + h(t.name)} · ${t.code}</option>`).join('')}</select></div>` : ''}
+ ${link(admin ? '' : 'admin/', (admin ? 'Guest sign in' : 'Management portal') + icon('up', 15), 'portal')}`
+ }
+ </section></main>
+ <footer><span>${demo ? 'Test mode · Emails simulated' : 'Makarapa Day 2026'}</span><span>18+ &nbsp; / &nbsp; Enjoy responsibly</span></footer></div>`
+  if (help) return
+  const code = $('#code')
+  if (demo)
+    $('#test').onchange = (e) => {
+      code.value = e.target.value
+      code.focus()
     }
-    return
+  $('#reveal').onclick = (e) => {
+    code.type = code.type === 'password' ? 'text' : 'password'
+    e.currentTarget.setAttribute('aria-label', code.type === 'password' ? 'Show code' : 'Hide code')
+    e.currentTarget.innerHTML = icon(code.type === 'password' ? 'eye' : 'hide')
   }
-  showCode()
-  onForm($('#access'), async (fields) => {
-    await api('login', fields)
-    clearGuest()
-    location.replace(url('vip/'))
+  $('form').onsubmit = busy($('[type=submit]'), async () => {
+    await api('login', { code: code.value })
+    location.replace(url(admin ? 'admin/overview/' : 'menu/'))
   })
-}
-function clearGuest() {
-  for (const item of ['md-checking', 'md-menu']) storage.removeItem(item)
 }
 async function start() {
   try {
-    if (page === 'admin') return location.replace(url('admin/overview/'))
-    Object.assign(session, await api('session'))
-    if (admin) return await (await import('./staff.js')).init()
-    if (page === 'verify' || !page) return invitation()
-    if (!session.signed) return location.replace(url())
-    await (await import('./guest.js')).init()
+    if (page === 'verify') return await access()
+    const s = await api('session')
+    if (!s.signed)
+      return page && page !== 'admin' ? location.replace(url(admin ? 'admin/' : '')) : await access()
+    if (page === 'admin' || !page || page === 'vip')
+      return location.replace(url(admin ? 'admin/overview/' : 'menu/'))
+    const mod = admin ? await import('./staff.js') : await import('./guest.js')
+    await mod.init(s)
+    document.addEventListener('click', async (e) => {
+      if (!e.target.closest('[data-exit]')) return
+      try {
+        await api('logout')
+        for (const key of Object.keys(sessionStorage))
+          if (key.startsWith('makarapa:' + window.mode + ':') && key.includes(admin ? 'staff-' : 'vip-'))
+            sessionStorage.removeItem(key)
+        location.replace(url(admin ? 'admin/' : ''))
+      } catch {
+        alert('Sign out failed. Please reconnect and retry.')
+      }
+    })
   } catch (e) {
     console.error(e)
-    app.innerHTML = `<main class="wrap stack"><h1>Unable to open the demo</h1><p>${h(failure(e))}</p>
-      <p>Allow site storage in this browser, then reload.</p><button class="btn">Try again</button></main>`
+    app.innerHTML = `<main class="narrow"><h2>Unable to open the lounge</h2><p>${h(e.message)}</p><button class="btn">Try again</button></main>`
     $('button').onclick = () => location.reload()
   }
 }
-window.addEventListener('pageshow', (e) => {
+addEventListener('pageshow', (e) => {
   if (e.persisted) location.reload()
 })
 start()

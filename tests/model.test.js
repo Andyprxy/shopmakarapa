@@ -1,217 +1,241 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  seed,
-  dashboard,
-  name,
-  run,
-  active,
-  migrateEventDay,
-  spendingSeries,
-} from '../assets/js/preview.js'
-import { art, profile } from '../assets/js/art.js'
-
-function demo() {
-  let db = seed()
-  function act(action, payload = {}, id = 1) {
-    // Model a committed transaction as the browser does in connection.js.
-    const copy = structuredClone(db)
-    const result = run(copy, id, action, payload)
-    db = copy
-    return result
-  }
-  const state = () => act('state')
-  const find = (n) => state().products.find((p) => name(p) === n)
-  const add = (n, qty = 1) => {
-    const { id: product, price } = find(n)
-    return act('basket', { product, price, qty, version: state().user.version })
-  }
-  const payload = () => {
-    const { user, basket, products } = state()
-    return {
-      key: 'test',
-      version: user.version,
-      available: user.available,
-      lines: basket.map((i) => {
-        const p = products.find((x) => x.id === i.product)
-        return [i.product, i.qty, i.price, name(p), p.unit, p.free]
-      }),
-    }
-  }
-  return { act, state, find, add, payload }
+import { once } from 'node:events'
+import { open, token } from '../server/store.js'
+import { makeServer } from '../server/server.js'
+import { parse } from '../tools/roster.mjs'
+import { menu, byId, categories, bottles, totals } from '../assets/js/catalogue.js'
+import { packages } from '../assets/js/config.js'
+import { art } from '../assets/js/art.js'
+import { service, balance, getLines } from '../assets/js/model.js'
+import { samples, simulate, seed } from '../assets/js/preview.js'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+const now = Date.parse('2026-12-28T13:00:00+02:00')
+const cart = { brut: 1, 'djr-shot': 1 }
+const req = (extra = {}) => ({ cart, key: token(), adult: true, expected: 2180, ...extra })
+function fixture(t, path = ':memory:') {
+  const s = open(path)
+  t.after(() => s.db.close())
+  samples.forEach(s.add)
+  const call = (who, action, d, time = now) => s.tx(() => s.handle(who, action, d, time))
+  const manage = (ref, status, data = {}) => call('desk', 'update', { ref, status, ...data })
+  call('desk', 'toggle', { enabled: true })
+  return { ...s, call, manage }
 }
-
-test('Seeded tabs, orders and units reconcile', () => {
-  const db = seed()
-  const { owners, orders, stock } = dashboard(db)
-  assert.equal(owners.length, 30)
-  assert.equal(orders.length, 39)
-  assert.equal(stock.length, 226)
-  assert.equal(new Set(stock.map(name)).size, stock.length)
-  assert.equal(new Set(owners.map((u) => u.number)).size, owners.length)
-  for (const u of owners) {
-    const debits = orders.filter((o) => o.owner === u.id && (active(o) || o.status === 'Delivered'))
-    assert.equal(
-      u.spent,
-      debits.reduce((n, o) => n + o.total, 0),
-    )
-    assert.equal(u.spent + u.available, u.allocation)
-    assert.ok(u.available >= 0)
-  }
-  for (const p of stock) {
-    assert.equal(p.left, p.stock - p.reserved)
-    assert.ok(p.left >= 0)
-    assert.ok(!art(p).includes('undefined'))
-  }
-  assert.ok(new Set(stock.map(profile)).size >= 50)
-})
-test('Guest order is debited once and cancellation reverses it exactly once', () => {
-  const { act, add, state, find, payload } = demo()
-  const before = find('Don Julio Reposado').left
-  add('Don Julio Reposado')
-  add('Martell Blue Swift')
-  assert.equal(state().user.available, 2900000)
-  const request = payload()
-  const { id } = act('submit', request)
-  assert.equal(act('submit', request).id, id)
-  assert.equal(state().user.available, 2450000)
-  assert.equal(find('Don Julio Reposado').left, before - 1)
-  const credit = { action: 'progress', id, status: 'Cancelled', reason: 'Changed order' }
-  assert.throws(() => act('manage', { ...credit, reason: '' }))
-  act('manage', credit)
-  assert.throws(() => act('manage', credit))
-  assert.equal(state().user.available, 2900000)
-  assert.equal(find('Don Julio Reposado').left, before)
-})
-test('Staff orders respect funds and preserve the guest basket', () => {
-  const { act, state, add, payload, find } = demo()
-  add('Still water')
-  const request = payload()
-  const p = find('Hennessy VS')
-  const manual = {
-    action: 'manual',
-    id: 1,
-    available: 2900000,
-    key: 'manual',
-    lines: [{ product: p.id, qty: 1, price: p.price }],
-  }
-  assert.throws(() => act('manage', { ...manual, lines: [...manual.lines, ...manual.lines] }))
-  assert.equal(act('manage', manual).id, act('manage', manual).id)
-  assert.equal(state().user.available, 2760000)
-  assert.equal(state().basket.length, 1)
-  assert.throws(() => act('submit', request))
-  assert.throws(() => add('Dom Pérignon Vintage', 3))
-  assert.equal(state().basket.length, 1)
-})
-test('Last unit can only be reserved once, even with two open reviews', () => {
-  const { act, state, find, add, payload } = demo()
-  const p = find('Jameson Original')
-  act('manage', { action: 'stock', id: p.id, previous: p.stock, stock: 1 })
-  add(name(p))
-  const review = payload()
-  act('manage', {
-    action: 'manual',
-    id: 30,
-    available: 1900000,
-    key: 'last',
-    lines: [{ product: p.id, price: p.price, qty: 1 }],
-  })
-  assert.throws(() => act('submit', review))
-  assert.throws(() => act('manage', { action: 'stock', id: p.id, previous: 1, stock: 0 }))
-  assert.equal(find(name(p)).left, 0)
-  assert.equal(state().user.available, 2900000)
-})
-test('Paused orders, stale prices and incomplete handover are rejected', () => {
-  const { act, state, add, payload } = demo()
-  add('Hennessy VS')
-  const request = payload()
-  const changed = structuredClone(request)
-  changed.lines[0][2] = 1
-  assert.throws(() => act('submit', changed))
-  act('manage', { action: 'event', phase: 'service', status: 'closed' })
-  assert.throws(() => act('submit', request))
-  act('manage', { action: 'event', phase: 'service', status: 'open' })
-  const { id } = act('submit', request)
-  const progress = (status) => act('manage', { action: 'progress', id, status })
-  progress('Confirmed')
-  progress('Preparing')
-  assert.throws(() => progress('Ready'))
-  act('manage', { action: 'progress', id, status: 'pack', product: request.lines[0][0], packed: true })
-  progress('Ready')
-  assert.throws(() => progress('Delivered'))
-  act('manage', { action: 'progress', id, status: 'Delivered', ageChecked: true })
-  assert.equal(state().orders[0].status, 'Delivered')
-})
-
-function checkEventTimes(db) {
-  const start = Date.parse('2026-12-28T00:00:00+02:00')
-  const inDay = (t) => assert.ok(Date.parse(t) >= start && Date.parse(t) < start + 86400000, t)
-  for (const order of db.orders) {
-    inDay(order.created)
-    assert.equal(order.created, order.timeline[0].time)
-    order.timeline.forEach((step, i) => {
-      inDay(step.time)
-      if (i) assert.ok(step.time >= order.timeline[i - 1].time)
-    })
-    for (const line of order.items) if (line.packed_at) inDay(line.packed_at)
-  }
-  for (const row of [...db.ledger, ...db.audit]) inDay(row.time)
-  const series = spendingSeries(dashboard(db))
-  assert.equal(
-    series.at(-1).used,
-    dashboard(db).owners.reduce((n, u) => n + u.spent, 0),
+test('PDF price controls by section, all shots, accents and sizes', () => {
+  assert.equal(menu.length, 56)
+  assert.equal(byId.size, 56)
+  const groups = [
+    [2100, 2500, 4000, 2400, 4150, 3000, 9800, 12990, 14990],
+    [1650, 2800, 4000, 9100, 30000],
+    [1000, 40, 1400, 1850, 5500],
+    [1100, 40, 1100, 40, 1800, 65, 2350, 80, 11990],
+    [1200, 45, 800, 55, 1200, 900, 35],
+    [50, 45, 125],
+    [30, 30, 30, 30, 30, 30, 35, 35, 45, 35, 35, 180, 10],
+    [45, 45, 45, 30, 30],
+  ]
+  assert.deepEqual(
+    categories.map((c) => menu.filter((p) => p.category === c).map((p) => p.price)),
+    groups,
   )
-  assert.equal(series.at(-1).time, db.eventTime)
-  assert.ok(series.every((p) => p.time >= start && p.time < start + 86400000))
-}
-test('Event-day time is stable across dates, credits, stock changes and extended demos', () => {
-  const db = seed()
-  checkEventTimes(db)
-  assert.equal(db.eventTime, Date.parse('2026-12-28T19:41+02:00'))
-  const p = db.products[0]
-  const change = (payload) => run(db, 0, 'manage', payload)
-  const { id } = change({
-    action: 'manual',
-    id: 1,
-    key: 'staff',
-    available: 2900000,
-    lines: [{ product: p.id, price: p.price, qty: 1 }],
-  })
-  assert.equal(db.orders[0].created, '2026-12-28T17:42:00.000Z')
-  checkEventTimes(db)
-  change({ action: 'progress', id, status: 'Cancelled', reason: 'Table request' })
-  assert.equal(db.ledger[0].time, db.orders[0].timeline.at(-1).time)
-  checkEventTimes(db)
-  for (let i = 0; i < 1000; i++)
-    change({ action: 'stock', id: p.id, previous: p.stock, stock: p.stock + 1 })
-  checkEventTimes(db)
+  assert.deepEqual(
+    menu.filter((p) => p.unit === 'Shot · 25 ml').map((p) => p.id),
+    [
+      'jameson-shot',
+      'ejb-shot',
+      'ejr-shot',
+      'djb-shot',
+      'djr-shot',
+      'ciroc-shot',
+      'tanq-shot',
+      'jager-shot',
+    ],
+  )
+  assert.deepEqual(
+    menu.filter((p) => p.unit.includes('1.5')).map((p) => p.id),
+    ['nectar15', 'yellow15'],
+  )
+  assert.equal(byId.get('cero').alcohol, false)
+  assert.equal(byId.get('paradis').name, 'Hennessy Paradis')
+  menu.forEach((p) => assert.ok(!art(p).includes('undefined')))
+  assert.equal(bottles(getLines({ brut: 2, corona: 1, 'djr-shot': 10, dash: 1 })), 2)
 })
-test('Migrating a saved multi-day demo keeps economic data and time relationships', () => {
-  const db = seed()
-  const p = db.products[0]
-  run(db, 1, 'basket', { product: p.id, price: p.price, qty: 1, version: 0 })
-  run(db, 0, 'manage', { action: 'progress', id: 39, status: 'Confirmed' })
-  run(db, 0, 'manage', { action: 'stock', id: p.id, stock: p.stock + 7, previous: p.stock })
-  run(db, 0, 'manage', {
-    action: 'manual',
-    id: 1,
-    key: 'first',
-    available: 2900000,
-    lines: [{ product: p.id, price: p.price, qty: 1 }],
-  })
-  run(db, 0, 'manage', { action: 'progress', id: 40, status: 'Cancelled', reason: 'Owner request' })
-  const snapshot = structuredClone(db)
-  delete db.eventTime
-  Object.assign(db.event, { phase: 'preorders', preorders: 'open', service: 'closed' })
-  const previous = (t) => new Date(Date.parse(t) - 86400000 * 4).toISOString()
-  for (const o of db.orders) {
-    o.created = previous(o.created)
-    for (const t of o.timeline) t.time = previous(t.time)
-    for (const item of o.items) if (item.packed_at) item.packed_at = previous(item.packed_at)
+test('ten sample tables, private session, exact prepaid credit and SAST cutoff', (t) => {
+  const { call } = fixture(t)
+  assert.equal(samples.length, 10)
+  assert.equal(new Set(samples.map((x) => x.code)).size, 10)
+  assert.deepEqual(
+    Object.values(packages).map((x) => [x.seats, x.ticket, x.credit]),
+    [
+      [6, 25000, 21500],
+      [10, 50000, 44500],
+      [6, 6000, 0],
+      [10, 10000, 0],
+    ],
+  )
+  for (const [date, allow] of [
+    ['2026-12-27T21:59:59Z', false],
+    ['2026-12-27T22:00:00Z', true],
+    ['2026-12-28T21:59:59Z', true],
+    ['2026-12-28T22:00:00Z', false],
+  ])
+    assert.equal(!service(true, Date.parse(date)), allow)
+  assert.throws(() => call('001', 'place', req(), now - 86400000), /28 December/)
+  assert.throws(() => call('009', 'place', req()), /credit/)
+  assert.throws(() => call('001', 'place', req({ table: '002' })), /changed/)
+  assert.throws(() => call('001', 'pause', { table: '001', paused: true }), /Staff/)
+  assert.throws(() => call('001', 'place', req({ expected: 1 })), /Prices/)
+  assert.throws(() => call('001', 'place', req({ adult: false })), /18/)
+  for (const malformed of [[], {}, { brut: 0 }, { brut: 1.25 }, { brut: -1 }, { brut: '3' }, { fake: 1 }])
+    assert.throws(() => call('001', 'place', req({ cart: malformed })))
+  call('desk', 'pause', { table: '001', paused: true })
+  assert.throws(() => call('001', 'place', req()), /desk/)
+  call('desk', 'toggle', { enabled: false })
+  assert.throws(() => call('002', 'place', req()), /paused/)
+})
+test('independent database connections cannot overdraw or duplicate a table debit', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'makarapa-test-'))
+  const path = join(dir, 'event.sqlite')
+  const s = fixture(t, path),
+    other = open(path)
+  t.after(() => other.db.close())
+  const r = req({ cart: { brut: 10, corona: 10 }, expected: 21500 })
+  const a = s.call('001', 'place', r)
+  const submit = (d) => other.tx(() => other.handle('001', 'place', d, now))
+  assert.deepEqual(submit(r), a)
+  assert.throws(() => submit({ ...r, key: token() }), /credit/)
+  assert.throws(() => submit({ ...r, cart: { brut: 1 } }), /already used/)
+  assert.equal(other.orders().length, 1)
+  assert.equal(balance(samples[0], other.orders()), 0)
+  s.manage(a.ref, 'Cancelled', { reason: 'Unavailable' })
+  assert.throws(() => s.manage(a.ref, 'Cancelled', { reason: 'Again' }), /changed/)
+  assert.equal(balance(samples[0], other.orders()), 21500)
+  assert.equal(totals(other.orders())[0].qty, 0)
+  assert.equal(other.snapshot().data[0].values[0][6], 0)
+  assert.match(other.claim('staff@example.test').jobs[0].payload.subject, /cancelled/)
+})
+test('PIN restricted to owner, pack check, age check and one handover', (t) => {
+  const s = fixture(t),
+    { ref } = s.call('001', 'place', req())
+  const guest = s.call('001', 'session')
+  const pin = guest.orders[0].pin
+  assert.match(pin, /^\d{6}$/)
+  assert.equal(guest.tables.length, 1)
+  assert.equal(s.call('desk', 'session').orders[0].pin, undefined)
+  assert.deepEqual(s.call('002', 'session').orders, [])
+  assert.equal(s.snapshot().data[0].values[0][4], 1)
+  assert.throws(() => s.manage(ref, 'Collected', { pin, adult: true }))
+  s.manage(ref, 'Preparing')
+  assert.throws(() => s.manage(ref, 'Ready', { packed: ['brut'] }))
+  s.manage(ref, 'Ready', { packed: Object.keys(cart) })
+  assert.throws(() => s.manage(ref, 'Collected', { pin: '000000', adult: true }), /code/)
+  assert.throws(() => s.manage(ref, 'Collected', { pin }), /age/)
+  s.manage(ref, 'Collected', { pin, adult: true })
+  assert.throws(() => s.manage(ref, 'Collected', { pin, adult: true }))
+  assert.throws(() => s.manage(ref, 'Cancelled', { reason: 'x' }))
+  assert.equal(s.call('001', 'session').orders[0].pin, undefined)
+  assert.deepEqual(s.claim('vip@example.test').jobs, [])
+})
+test('mail lease retry retains business key, rejects stale ack, accepts repeated ack, and suppresses old mail', (t) => {
+  const s = fixture(t),
+    from = 'vip@example.test'
+  const { ref } = s.call('001', 'place', req())
+  const initial = s.claim(from, now).jobs[0]
+  assert.match(initial.payload.text, /R2,180/)
+  assert.deepEqual(s.claim(from, now + 1).jobs, [])
+  const retry = s.claim(from, now + 90001).jobs[0]
+  assert.equal(retry.id, initial.id)
+  assert.notEqual(retry.lease, initial.lease)
+  assert.throws(() => s.ack({ ...initial, provider: 'stale' }))
+  s.ack({ ...retry, provider: 'accepted' })
+  s.ack({ ...retry, provider: 'accepted' })
+  assert.equal(s.orders()[0].email, 'Sent')
+  s.manage(ref, 'Preparing')
+  s.manage(ref, 'Ready', { packed: Object.keys(cart) })
+  const ready = s.claim(from, now + 95000).jobs[0]
+  assert.match(ready.payload.subject, /Ready/)
+  assert.ok(ready.payload.text.includes(s.orders()[0].pin))
+  s.manage(ref, 'Cancelled', { reason: '<b>test</b>' })
+  s.ack({ ...ready, provider: 'superseded' })
+  const cancelled = s.claim(from, now + 97000).jobs[0]
+  assert.match(cancelled.payload.html, /&lt;b&gt;/)
+  assert.ok(!cancelled.payload.text.includes(s.orders()[0].pin))
+  assert.equal(s.orders()[0].email, 'Queued')
+})
+test('workbook CSV import rejects repeats, samples and invalid packages and generates fresh unique codes', () => {
+  const text =
+    ',Table,Guest,Email,Package,Test code,Ticket paid\n,001,"Dube, K",k@guest.co.za,VIP6,,25000\n,002,A B,b@guest.co.za,VIP10,,50000'
+  assert.equal(parse('x' + text)[0].table, '001')
+  assert.equal(parse('""' + text)[0].table, '001')
+  const rows = parse(text)
+  assert.equal(rows.length, 2)
+  assert.equal(rows[0].name, 'Dube, K')
+  assert.notEqual(rows[0].code, rows[1].code)
+  for (const bad of [
+    text.replace('002', '1'),
+    text.replace('VIP6', 'VIP9'),
+    text.replace('VIP6,,', 'VIP6,VIP-A7K4,'),
+    text.replace('guest.co.za', 'example.test'),
+  ])
+    assert.throws(() => parse(bad))
+  assert.equal(parse(text.replaceAll(',', ';'))[1].plan, 'VIP10')
+})
+test('static preview uses distinct references across guests', () => {
+  const data = seed()
+  const a = simulate(data, '001', false, 'place', req())
+  const b = simulate(data, '002', false, 'place', req())
+  assert.notEqual(a.ref, b.ref)
+})
+test('live HTTP refuses test assets, cross-origin actions, forged staff role and unauthenticated integrations', async (t) => {
+  const s = fixture(t)
+  const env = {
+    PUBLIC_ORIGIN: 'https://vip.example.test',
+    STAFF_SECRET: token(),
+    AUTOMATION_SECRET: token(),
+    MAIL_FROM: 'vip@example.test',
   }
-  for (const row of [...db.ledger, ...db.audit]) row.time = previous(row.time)
-  assert.equal(migrateEventDay(db), true)
-  checkEventTimes(db)
-  assert.deepEqual(db, snapshot)
-  assert.equal(migrateEventDay(db), false)
+  const server = makeServer(env, s)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  const base = 'http://127.0.0.1:' + server.address().port
+  const post = (action, data = {}, headers = {}) =>
+    fetch(base + '/api/' + action, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: env.PUBLIC_ORIGIN, ...headers },
+      body: JSON.stringify(data),
+    })
+  assert.equal((await fetch(base + '/server/store.js')).status, 404)
+  assert.equal((await fetch(base + '/assets/js/preview.js')).status, 404)
+  assert.equal((await fetch(base + '/assets/local.js')).status, 404)
+  assert.equal((await post('login', { code: 'bogus' })).status, 401)
+  assert.equal(
+    (await post('login', { code: samples[0].code }, { Origin: 'https://other.example.test' })).status,
+    403,
+  )
+  assert.equal((await post('login', { staff: true, code: 'DESK-2026' })).status, 401)
+  const res = await post('login', { code: samples[0].code })
+  assert.equal(res.status, 200)
+  const cookie = res.headers.get('set-cookie')
+  assert.match(cookie, /HttpOnly.*Secure/)
+  const cookieValue = cookie.split(';')[0]
+  assert.equal(
+    (
+      await post(
+        'toggle',
+        { staff: true, enabled: false },
+        { Cookie: cookieValue.replace('__Host-vip', '__Host-desk') },
+      )
+    ).status,
+    403,
+  )
+  assert.equal((await post('snapshot')).status, 401)
+  assert.equal((await post('snapshot', {}, { 'X-Event-Key': env.AUTOMATION_SECRET })).status, 200)
+  const headers = { Cookie: cookieValue }
+  assert.equal((await (await post('session', {}, headers)).json()).tables.length, 1)
+  await post('logout', {}, headers)
+  assert.deepEqual(await (await post('session', {}, headers)).json(), { signed: false })
 })

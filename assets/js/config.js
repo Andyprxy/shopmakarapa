@@ -1,12 +1,28 @@
-export const publicEvent = {
-  anniversary: '8th Anniversary',
-  theme: 'Colour Ya Manyora',
+export const event = {
   date: '2026-12-28',
-  venue: 'Uniq Shisanyama',
-  location: 'Ga-Nchabeleng, Limpopo',
-  support: '+27 76 082 1644',
-  whatsapp: false,
+  venue: 'Uniq Shisanyama, Mabopo',
+  dateLabel: '28 December 2026',
+  theme: 'Colour Ya Manyora',
 }
-
-// The application is a demonstration with no external API.
-export const mode = 'demo'
+export const packages = {
+  VIP6: { seats: 6, ticket: 25000, credit: 21500 },
+  VIP10: { seats: 10, ticket: 50000, credit: 44500 },
+  SEAT6: { seats: 6, ticket: 6000, credit: 0 },
+  SEAT10: { seats: 10, ticket: 10000, credit: 0 },
+}
+export const stages = ['Confirmed', 'Preparing', 'Ready', 'Collected', 'Cancelled']
+export const money = (amount) => 'R' + amount.toLocaleString('en-US')
+export const clock = (date) =>
+  new Date(date).toLocaleTimeString('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    timeZone: 'Africa/Johannesburg',
+  })
+export const escapeHTML = (s) =>
+  String(s ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
